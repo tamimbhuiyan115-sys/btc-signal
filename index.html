@@ -243,6 +243,11 @@ ul.plan { list-style: none; padding: 0; margin: 0 0 6px; } ul.plan li { padding:
     <div id="intelBody"></div>
   </section>
 
+  <section class="card" id="cndCard" hidden>
+    <h2>ক্যান্ডেল ইন্টেলিজেন্স (১২৫ প্যাটার্ন · সিকোয়েন্স · ভলিউম · ব্রেকআউট)</h2>
+    <div id="cndBody"></div>
+  </section>
+
   <section class="card" id="mtfCard" hidden>
     <h2>মাল্টি-টাইমফ্রেম তুলনা ও চূড়ান্ত সিদ্ধান্ত</h2>
     <div id="mtfBody"></div>
@@ -259,7 +264,7 @@ ul.plan { list-style: none; padding: 0; margin: 0 0 6px; } ul.plan li { padding:
   </section>
 
   <section class="card" id="botCard" hidden>
-    <h2>অটো ডেমো বট (নকল টাকা, আসল দাম) · সংস্করণ ২৩</h2>
+    <h2>অটো ডেমো বট (নকল টাকা, আসল দাম) · PAPER TRADING RESULT · সংস্করণ ২৪</h2>
     <p class="small">বট নিজে চার্ট ম্যাপ করে, ভালো সেটআপ পেলে Entry/SL/TP সহ ট্রেডে ঢোকে আর নিজেই বের হয়। টাকা নকল, দাম ও ক্যান্ডেল আসল। এখান থেকেই বোঝা যাবে সিগনাল আসলে কতটা কাজের।</p>
     <div class="fields">
       <label><input type="checkbox" id="botOn"> বট চালু</label>
@@ -519,6 +524,7 @@ function analyzeTF(base, key, raw, now) {
     } catch (ex) { L.A = null; if (window.console) console.error(ex); }
   }
   if (L.A) { L.IND = L.A.IND; L.M = L.A.M; L.ENG = L.A.ENG; L.SU = L.A.SU; }
+  try { cndTfStore(L); } catch (ex) {}
   try { mtfStore(L); L.U = unifiedSignal(L); } catch (ex) { if (window.console) console.error(ex); }
   return L;
 }
@@ -715,6 +721,19 @@ function unifiedSignal(L) {
     else if (cb.verdict === side) { score += 6; U.pros.push("চার্ট কাঠামো একই দিকে (" + cb.verdict + ", পক্ষপাত " + cb.bias.toFixed(2) + ")"); }
     else { U.blockers.push("চার্ট কাঠামো " + cb.verdict + " বলছে, AI পূর্বাভাস " + side + " — মেলেনি, জোর করে ট্রেড নয়"); U.conflicts.push("চার্ট " + cb.verdict + " ↔ AI " + side); }
   }
+  // ক্যান্ডেল-ইন্টেলিজেন্স: ৬টা স্বাধীন প্রমাণ-গ্রুপের অন্তত ৩টা একমত না হলে ট্রেড নয়
+  var CN = L.M.cnd;
+  if (!CN || !CN.ok) U.blockers.push("ক্যান্ডেল-ইন্টেলিজেন্স মডিউল ব্যর্থ/ডেটা কম" + (CN && CN.err ? " (" + CN.err + ")" : "") + " — যাচাই ছাড়া সিগনাল নয়");
+  else {
+    var CG = cndGroups(L, side, sg, hs), cag = CG.filter(function (q) { return q.ok; }).length;
+    U.cnd = { groups: CG, agree: cag, total: CG.length, scores: CN.sc, q: 0 };
+    if (cag < 3) U.blockers.push("স্বাধীন নিশ্চিতকরণ মাত্র " + cag + "/" + CG.length + " গ্রুপে (সর্বনিম্ন ৩ দরকার): " + (CG.filter(function (q) { return q.ok; }).map(function (q) { return q.n; }).join(", ") || "শুধু AI"));
+    else U.pros.push("স্বাধীন নিশ্চিতকরণ " + cag + "/" + CG.length + " গ্রুপ একমত");
+    if (CN.sc.net * sg <= -25) { U.blockers.push("ক্যান্ডেল-ইঞ্জিন বিপরীত দিকে (নেট " + CN.sc.net + ") — জোর করে ট্রেড নয়"); U.conflicts.push("ক্যান্ডেল-ইঞ্জিন ↔ AI " + side); }
+    else if (CN.sc.net * sg >= 15) { score += 4; U.pros.push("ক্যান্ডেল-ইঞ্জিন একই দিকে (নেট " + cndSgn(CN.sc.net) + ")"); }
+    CG.forEach(function (q) { if (q.opp && q.k !== "ai") { var t = q.n + " ↔ AI " + side; if (U.conflicts.indexOf(t) < 0) U.conflicts.push(t); } });
+    if (!CN.hasVol) U.cautions.push("ভলিউম ডেটা নেই — ভলিউম-নিশ্চিতকরণ ছাড়া বিচার");
+  }
   // ঝুঁকি/ফল
   var pl = aiPlan(L), rp = pl.side ? pl.risk / pl.entry : NaN, cost = costRT();
   if (pl.side) {
@@ -733,6 +752,7 @@ function unifiedSignal(L) {
     if (k === L.key) return; var s = mtfGet(L.base, k, L.src);
     if (s && s.ok && ((s.trend === "up" && sg < 0) || (s.trend === "down" && sg > 0))) { var t = L.key + " " + side + " ↔ " + k + " " + (s.trend === "up" ? "UP" : "DOWN"); if (U.conflicts.indexOf(t) < 0) U.conflicts.push(t); }
   });
+  if (U.cnd) { var qq = cndQuality(CN, U.cnd.groups, sg, U.conflicts.length); U.cnd.q = qq.q; U.cnd.qd = qq; }
   if (!U.blockers.length) { U.decision = side; U.side = side; U.plan = pl; }
   var bits = U.decision === "NO TRADE" ? U.blockers.slice(0, 3) : U.pros.slice(0, 3);
   U.summary = U.decision + (U.decision === "NO TRADE" ? " — ট্রেড নয়: " : " — কারণ: ") + bits.join("; ") + (U.decision !== "NO TRADE" && U.cautions.length ? ". সাবধানতা: " + U.cautions.slice(0, 2).join("; ") : "");
@@ -765,7 +785,7 @@ function mtfScan() {
 function mtfRefresh() {
   if (!last) return;
   var d0 = last.U ? last.U.decision + "|" + last.U.score : "";
-  try { applyUnified(last); if (last.U.decision + "|" + last.U.score !== d0) render(); else renderMtf(); } catch (e) { if (window.console) console.error(e); }
+  try { applyUnified(last); if (last.U.decision + "|" + last.U.score !== d0) render(); else { renderMtf(); try { renderCnd(); } catch (e3) {} } } catch (e) { if (window.console) console.error(e); }
 }
 function mtfAge(c) { var s = Math.round((Date.now() - c.at) / 1000); return s < 90 ? s + " সে. আগে" : Math.round(s / 60) + " মি. আগে"; }
 
@@ -2342,6 +2362,750 @@ function ciBias(P, M, I) {
   return { bias: b, verdict: v, ev: ev.slice(0, 6), cons: !!cons };
 }
 
+/* ================= ক্যান্ডেল ইন্টেলিজেন্স ইঞ্জিন (CND) — প্যাটার্ন লাইব্রেরি =================
+   সব হিসাব শুধু নির্বাচিত এক্সচেঞ্জ/পেয়ার/টাইমফ্রেমের বন্ধ ক্যান্ডেলের আসল OHLCV থেকে।
+   প্যাটার্ন i-তম (শেষ) বন্ধ ক্যান্ডেলে শনাক্ত হয়; শুধু i পর্যন্ত তথ্য ব্যবহার (লুক-অ্যাহেড নেই)।
+   ক্যান্ডেল-নির্ভর "চাপ" = OHLC-ভিত্তিক অনুমান, আসল অর্ডার ফ্লো/CVD নয়। */
+var CND_VER = "cnd1";
+var CND_H = 3;                       // ঐতিহাসিক ফলাফলের হরাইজন (ক্যান্ডেল)
+function cndPrep(P) {
+  var n = P.n, g = { n: n, o: P.o, h: P.h, l: P.l, c: P.c, v: P.v, t: P.t, A: [], B: [], R: [], UW: [], LW: [], bp: [], cp: [], bs: [], rs: [], mid: [], rv: [], hasVol: false };
+  var i, k, vz = 0, last = Math.max(0, n - 100);
+  for (i = 0; i < n; i++) {
+    var a = P.atr[i]; if (!(a > 0)) a = (i > 0 && g.A[i - 1] > 0) ? g.A[i - 1] : Math.max(1e-9, (P.h[i] - P.l[i]) || P.c[i] * 0.001);
+    var o = P.o[i], c = P.c[i], h = P.h[i], l = P.l[i], B = Math.abs(c - o), R = h - l;
+    g.A.push(a); g.B.push(B); g.R.push(R); g.UW.push(h - Math.max(o, c)); g.LW.push(Math.min(o, c) - l);
+    g.bp.push(R > 0 ? B / R : 0); g.cp.push(R > 0 ? (c - l) / R : 0.5); g.bs.push(B / a); g.rs.push(R / a); g.mid.push((o + c) / 2);
+    if (i >= last && !(P.v[i] > 0)) vz++;
+  }
+  g.hasVol = (n - last) > 0 && vz / (n - last) < 0.5;              // শেষ ১০০ ক্যান্ডেলের অর্ধেকের বেশির ভলিউম ০ হলে ভলিউম "নেই"
+  var run = 0;
+  for (i = 0; i < n; i++) {                                         // RVOL = v[i] / গড়(আগের ২০ ক্যান্ডেল, i বাদে)
+    if (i >= 20) { run = 0; for (k = i - 20; k < i; k++) run += P.v[k]; run /= 20; g.rv.push(run > 0 ? P.v[i] / run : NaN); } else g.rv.push(NaN);
+  }
+  return g;
+}
+/* প্রসঙ্গ (ট্রেন্ড): s-এর আগের ৫ ক্যান্ডেলের নেট চলন ÷ ATR */
+function cndCtx(g, s) {
+  if (s < 6) return { d: "flat", q: 0, net: 0 };
+  var net = (g.c[s - 1] - g.c[s - 6]) / g.A[s - 1];
+  return { d: net >= 1.0 ? "up" : net <= -1.0 ? "down" : "flat", q: Math.min(1, Math.abs(net) / 3), net: net };
+}
+var CND_FAM = {};
+function cndPats() {
+  var L = [];
+  function pat(id, name, bn, nb, dir, type, ctx, fam, def, fn) { L.push({ id: id, name: name, bn: bn, nb: nb, dir: dir, type: type, ctx: ctx, fam: fam, def: def, fn: fn }); }
+  // সহায়ক ক্যান্ডেল শর্ত (g = প্রস্তুত মেট্রিক্স, k = ক্যান্ডেল সূচক)
+  function bull(g, k) { return g.c[k] > g.o[k]; }
+  function bear(g, k) { return g.c[k] < g.o[k]; }
+  function dj(g, k) { return g.R[k] > 0 && g.bp[k] <= 0.10; }
+  function lng(g, k) { return g.bs[k] >= 0.8; }
+  function bT(g, k) { return Math.max(g.o[k], g.c[k]); }
+  function bB(g, k) { return Math.min(g.o[k], g.c[k]); }
+  function shape(g, k, up) {                                   // হ্যামার/ইনভার্টেড শেপ: একদিকের শ্যাডো ≥ ২×বডি, উল্টো শ্যাডো ছোট
+    if (!(g.R[k] > 0) || g.rs[k] < 0.6 || g.bp[k] <= 0.10 || g.bp[k] > 0.40) return false;
+    return up ? (g.UW[k] >= 2 * g.B[k] && g.LW[k] <= 0.15 * g.R[k]) : (g.LW[k] >= 2 * g.B[k] && g.UW[k] <= 0.15 * g.R[k]);
+  }
+  function bodyIn(g, k, a) { return bT(g, k) < bT(g, a) && bB(g, k) > bB(g, a); }   // k-এর বডি a-এর বডির ভেতরে
+  /* ---------- ১ ক্যান্ডেল ---------- */
+  pat("dragonfly", "Dragonfly Doji", "ড্রাগনফ্লাই ডোজি", 1, function (c) { return c === "down" ? 1 : 0; }, "rev", "any", "doji", "বডি ≤ ১০% রেঞ্জ; উপরের শ্যাডো ≤ ১০%; নিচের শ্যাডো ≥ ৬০%; রেঞ্জ ≥ ০.৪ ATR", function (g, i) { return dj(g, i) && g.UW[i] <= 0.1 * g.R[i] && g.LW[i] >= 0.6 * g.R[i] && g.rs[i] >= 0.4; });
+  pat("gravestone", "Gravestone Doji", "গ্রেভস্টোন ডোজি", 1, function (c) { return c === "up" ? -1 : 0; }, "rev", "any", "doji", "বডি ≤ ১০%; নিচের শ্যাডো ≤ ১০%; উপরের শ্যাডো ≥ ৬০%; রেঞ্জ ≥ ০.৪ ATR", function (g, i) { return dj(g, i) && g.LW[i] <= 0.1 * g.R[i] && g.UW[i] >= 0.6 * g.R[i] && g.rs[i] >= 0.4; });
+  pat("rickshaw", "Rickshaw Man", "রিকশা ম্যান", 1, 0, "neu", "any", "doji", "বডি ≤ ১০%; দুই শ্যাডো ≥ ৩০% রেঞ্জ; রেঞ্জ ≥ ১ ATR; বডি রেঞ্জের মাঝখানে (±১০%)", function (g, i) { return dj(g, i) && g.UW[i] >= 0.3 * g.R[i] && g.LW[i] >= 0.3 * g.R[i] && g.rs[i] >= 1.0 && Math.abs(g.mid[i] - (g.h[i] + g.l[i]) / 2) <= 0.1 * g.R[i]; });
+  pat("llDoji", "Long-Legged Doji", "লং-লেগড ডোজি", 1, 0, "neu", "any", "doji", "বডি ≤ ১০%; দুই শ্যাডো ≥ ৩০% রেঞ্জ; রেঞ্জ ≥ ১ ATR; বডি মাঝখান থেকে সরে (>১০%)", function (g, i) { return dj(g, i) && g.UW[i] >= 0.3 * g.R[i] && g.LW[i] >= 0.3 * g.R[i] && g.rs[i] >= 1.0 && Math.abs(g.mid[i] - (g.h[i] + g.l[i]) / 2) > 0.1 * g.R[i]; });
+  pat("fourPrice", "Four-Price Doji", "ফোর-প্রাইস ডোজি", 1, 0, "neu", "any", "doji", "O≈H≈L≈C: রেঞ্জ ≤ ০.০৫ ATR (প্রায় ট্রেডই হয়নি)", function (g, i) { return g.rs[i] <= 0.05; });
+  pat("doji", "Doji", "ডোজি", 1, 0, "neu", "any", "doji", "বডি ≤ ১০% রেঞ্জ; দুই শ্যাডো ≥ ২০%; রেঞ্জ < ১ ATR (ছোট)", function (g, i) { return dj(g, i) && g.rs[i] > 0.05 && g.rs[i] < 1.0 && g.UW[i] >= 0.2 * g.R[i] && g.LW[i] >= 0.2 * g.R[i]; });
+  pat("highWave", "High Wave", "হাই ওয়েভ", 1, 0, "neu", "any", "spin", "বডি ১০–৩০% রেঞ্জ; দুই শ্যাডো ≥ ৩৫%; রেঞ্জ ≥ ১.২ ATR", function (g, i) { return g.bp[i] > 0.10 && g.bp[i] <= 0.30 && g.UW[i] >= 0.35 * g.R[i] && g.LW[i] >= 0.35 * g.R[i] && g.rs[i] >= 1.2; });
+  pat("spinTop", "Spinning Top", "স্পিনিং টপ", 1, 0, "neu", "any", "spin", "বডি ১০–৩০% রেঞ্জ; দুই শ্যাডো ≥ বডি; রেঞ্জ ০.৫–১.২ ATR", function (g, i) { return g.bp[i] > 0.10 && g.bp[i] <= 0.30 && g.UW[i] >= g.B[i] && g.LW[i] >= g.B[i] && g.rs[i] >= 0.5 && g.rs[i] < 1.2; });
+  pat("takuri", "Takuri", "তাকুরি", 1, 1, "rev", "down", "hammer", "বডি ১০–২০% রেঞ্জ; উপরের শ্যাডো ≤ ৫%; নিচের শ্যাডো ≥ ৭৫%; রেঞ্জ ≥ ০.৬ ATR; আগে ডাউনট্রেন্ড", function (g, i) { return g.bp[i] > 0.10 && g.bp[i] <= 0.20 && g.UW[i] <= 0.05 * g.R[i] && g.LW[i] >= 0.75 * g.R[i] && g.rs[i] >= 0.6; });
+  pat("hammer", "Hammer", "হ্যামার", 1, 1, "rev", "down", "hammer", "নিচের শ্যাডো ≥ ২×বডি; উপরের শ্যাডো ≤ ১৫%; বডি ১০–৪০%; রেঞ্জ ≥ ০.৬ ATR; আগে ডাউনট্রেন্ড", function (g, i) { return shape(g, i, false); });
+  pat("hanging", "Hanging Man", "হ্যাঙ্গিং ম্যান", 1, -1, "rev", "up", "hammer", "হ্যামারের মতোই শেপ কিন্তু আগে আপট্রেন্ড (নিশ্চিতকরণ দরকার)", function (g, i) { return shape(g, i, false); });
+  pat("invHammer", "Inverted Hammer", "ইনভার্টেড হ্যামার", 1, 1, "rev", "down", "hammer", "উপরের শ্যাডো ≥ ২×বডি; নিচের শ্যাডো ≤ ১৫%; বডি ১০–৪০%; আগে ডাউনট্রেন্ড", function (g, i) { return shape(g, i, true); });
+  pat("shootStar", "Shooting Star", "শুটিং স্টার", 1, -1, "rev", "up", "hammer", "ইনভার্টেড হ্যামারের শেপ কিন্তু আগে আপট্রেন্ড", function (g, i) { return shape(g, i, true); });
+  pat("pinBull", "Bullish Pin Bar", "বুলিশ পিন বার", 1, 1, "rev", "any", "hammer", "নিচের শ্যাডো ≥ ৬৬% রেঞ্জ; বডি ≤ ২৫%; রেঞ্জ ≥ ০.৮ ATR (প্রসঙ্গ ছাড়াই)", function (g, i) { return g.R[i] > 0 && g.LW[i] >= 0.66 * g.R[i] && g.bp[i] <= 0.25 && g.rs[i] >= 0.8; });
+  pat("pinBear", "Bearish Pin Bar", "বেয়ারিশ পিন বার", 1, -1, "rev", "any", "hammer", "উপরের শ্যাডো ≥ ৬৬% রেঞ্জ; বডি ≤ ২৫%; রেঞ্জ ≥ ০.৮ ATR", function (g, i) { return g.R[i] > 0 && g.UW[i] >= 0.66 * g.R[i] && g.bp[i] <= 0.25 && g.rs[i] >= 0.8; });
+  pat("beltBull", "Bullish Belt Hold", "বুলিশ বেল্ট হোল্ড", 1, 1, "rev", "down", "belt", "বুলিশ; বডি ≥ ১ ATR; নিচের শ্যাডো ≤ ৩%; উপরের শ্যাডো ≤ ২৫%; আগে ডাউনট্রেন্ড", function (g, i) { return bull(g, i) && g.bs[i] >= 1.0 && g.LW[i] <= 0.03 * g.R[i] && g.UW[i] <= 0.25 * g.R[i]; });
+  pat("beltBear", "Bearish Belt Hold", "বেয়ারিশ বেল্ট হোল্ড", 1, -1, "rev", "up", "belt", "বেয়ারিশ; বডি ≥ ১ ATR; উপরের শ্যাডো ≤ ৩%; নিচের শ্যাডো ≤ ২৫%; আগে আপট্রেন্ড", function (g, i) { return bear(g, i) && g.bs[i] >= 1.0 && g.UW[i] <= 0.03 * g.R[i] && g.LW[i] <= 0.25 * g.R[i]; });
+  pat("maruBull", "Bullish Marubozu", "বুলিশ মারুবোজু", 1, 1, "cont", "any", "maru", "বুলিশ; বডি ≥ ৯৫% রেঞ্জ; বডি ≥ ১ ATR", function (g, i) { return bull(g, i) && g.bp[i] >= 0.95 && g.bs[i] >= 1.0; });
+  pat("maruBear", "Bearish Marubozu", "বেয়ারিশ মারুবোজু", 1, -1, "cont", "any", "maru", "বেয়ারিশ; বডি ≥ ৯৫% রেঞ্জ; বডি ≥ ১ ATR", function (g, i) { return bear(g, i) && g.bp[i] >= 0.95 && g.bs[i] >= 1.0; });
+  pat("cmaruBull", "Bullish Closing Marubozu", "বুলিশ ক্লোজিং মারুবোজু", 1, 1, "cont", "any", "maru", "বুলিশ; উপরে শ্যাডো ≤ ২%; নিচে ৩–২৫%; বডি < ৯৫%; বডি ≥ ১ ATR", function (g, i) { return bull(g, i) && g.bp[i] < 0.95 && g.UW[i] <= 0.02 * g.R[i] && g.LW[i] > 0.03 * g.R[i] && g.LW[i] <= 0.25 * g.R[i] && g.bs[i] >= 1.0; });
+  pat("cmaruBear", "Bearish Closing Marubozu", "বেয়ারিশ ক্লোজিং মারুবোজু", 1, -1, "cont", "any", "maru", "বেয়ারিশ; নিচে শ্যাডো ≤ ২%; উপরে ৩–২৫%; বডি < ৯৫%; বডি ≥ ১ ATR", function (g, i) { return bear(g, i) && g.bp[i] < 0.95 && g.LW[i] <= 0.02 * g.R[i] && g.UW[i] > 0.03 * g.R[i] && g.UW[i] <= 0.25 * g.R[i] && g.bs[i] >= 1.0; });
+  pat("longWhite", "Long White Candle", "লং হোয়াইট (বুলিশ) ক্যান্ডেল", 1, 1, "cont", "any", "big", "বুলিশ; বডি ≥ ১.২ ATR; বডি ৭০–৯৫% রেঞ্জ", function (g, i) { return bull(g, i) && g.bs[i] >= 1.2 && g.bp[i] >= 0.7 && g.bp[i] < 0.95; });
+  pat("longBlack", "Long Black Candle", "লং ব্ল্যাক (বেয়ারিশ) ক্যান্ডেল", 1, -1, "cont", "any", "big", "বেয়ারিশ; বডি ≥ ১.২ ATR; বডি ৭০–৯৫% রেঞ্জ", function (g, i) { return bear(g, i) && g.bs[i] >= 1.2 && g.bp[i] >= 0.7 && g.bp[i] < 0.95; });
+  pat("wrbBull", "Wide-Range Bullish Bar", "ওয়াইড-রেঞ্জ বুলিশ বার", 1, 1, "cont", "any", "big", "বুলিশ; মোট রেঞ্জ ≥ ২ ATR; বডি ≥ ৬০% রেঞ্জ", function (g, i) { return bull(g, i) && g.rs[i] >= 2.0 && g.bp[i] >= 0.6; });
+  pat("wrbBear", "Wide-Range Bearish Bar", "ওয়াইড-রেঞ্জ বেয়ারিশ বার", 1, -1, "cont", "any", "big", "বেয়ারিশ; মোট রেঞ্জ ≥ ২ ATR; বডি ≥ ৬০% রেঞ্জ", function (g, i) { return bear(g, i) && g.rs[i] >= 2.0 && g.bp[i] >= 0.6; });
+  pat("shortWhite", "Short White Candle", "শর্ট হোয়াইট ক্যান্ডেল", 1, 0, "neu", "any", "small", "বুলিশ; বডি ≤ ০.৪ ATR; বডি ≥ ৫০% রেঞ্জ; রেঞ্জ ≤ ০.৮ ATR", function (g, i) { return bull(g, i) && g.bs[i] <= 0.4 && g.bs[i] > 0.05 && g.bp[i] >= 0.5 && g.rs[i] <= 0.8; });
+  pat("shortBlack", "Short Black Candle", "শর্ট ব্ল্যাক ক্যান্ডেল", 1, 0, "neu", "any", "small", "বেয়ারিশ; বডি ≤ ০.৪ ATR; বডি ≥ ৫০% রেঞ্জ; রেঞ্জ ≤ ০.৮ ATR", function (g, i) { return bear(g, i) && g.bs[i] <= 0.4 && g.bs[i] > 0.05 && g.bp[i] >= 0.5 && g.rs[i] <= 0.8; });
+  pat("nr7", "NR7 (Narrowest Range of 7)", "NR7 সংকীর্ণতম রেঞ্জ", 1, 0, "neu", "any", "nr", "রেঞ্জ < আগের ৬ ক্যান্ডেলের প্রত্যেকের রেঞ্জ (সংকোচন)", function (g, i) { if (i < 7) return false; for (var k = i - 6; k < i; k++) if (!(g.R[i] < g.R[k])) return false; return g.R[i] > 0; });
+  pat("nr4", "NR4 (Narrowest Range of 4)", "NR4 সংকীর্ণতম রেঞ্জ", 1, 0, "neu", "any", "nr", "রেঞ্জ < আগের ৩ ক্যান্ডেলের প্রত্যেকের রেঞ্জ", function (g, i) { if (i < 4) return false; for (var k = i - 3; k < i; k++) if (!(g.R[i] < g.R[k])) return false; return g.R[i] > 0; });
+  pat("spring", "Spring (Wyckoff)", "স্প্রিং (নিচের সুইপ ও ফেরত)", 1, 1, "rev", "any", "sweep", "লো < আগের ১০ ক্যান্ডেলের সর্বনিম্ন লো − ০.১ ATR; ক্লোজ ওই লো-র উপরে ফিরেছে; ক্লোজ রেঞ্জের উপরের অর্ধে", function (g, i) { if (i < 11) return false; var m = Infinity, k; for (k = i - 10; k < i; k++) if (g.l[k] < m) m = g.l[k]; return g.l[i] < m - 0.1 * g.A[i] && g.c[i] > m && g.cp[i] >= 0.5; });
+  pat("upthrust", "Upthrust (Wyckoff)", "আপথ্রাস্ট (উপরের সুইপ ও ফেরত)", 1, -1, "rev", "any", "sweep", "হাই > আগের ১০ ক্যান্ডেলের সর্বোচ্চ হাই + ০.১ ATR; ক্লোজ ওই হাই-র নিচে ফিরেছে; ক্লোজ রেঞ্জের নিচের অর্ধে", function (g, i) { if (i < 11) return false; var m = -Infinity, k; for (k = i - 10; k < i; k++) if (g.h[k] > m) m = g.h[k]; return g.h[i] > m + 0.1 * g.A[i] && g.c[i] < m && g.cp[i] <= 0.5; });
+  pat("sellClimax", "Selling Climax", "সেলিং ক্লাইম্যাক্স", 1, 1, "rev", "down", "climax", "আগে ডাউনট্রেন্ড; রেঞ্জ ≥ ২ ATR; RVOL ≥ ২; নিচের শ্যাডো ≥ ৪০% বা ক্লোজ রেঞ্জের উপরের অর্ধে (ভলিউম লাগে)", function (g, i) { return g.hasVol && g.rv[i] >= 2.0 && g.rs[i] >= 2.0 && (g.LW[i] >= 0.4 * g.R[i] || g.cp[i] >= 0.5); });
+  pat("buyClimax", "Buying Climax", "বায়িং ক্লাইম্যাক্স", 1, -1, "rev", "up", "climax", "আগে আপট্রেন্ড; রেঞ্জ ≥ ২ ATR; RVOL ≥ ২; উপরের শ্যাডো ≥ ৪০% বা ক্লোজ রেঞ্জের নিচের অর্ধে (ভলিউম লাগে)", function (g, i) { return g.hasVol && g.rv[i] >= 2.0 && g.rs[i] >= 2.0 && (g.UW[i] >= 0.4 * g.R[i] || g.cp[i] <= 0.5); });
+  /* ---------- ২ ক্যান্ডেল (a = i-1, i) ---------- */
+  pat("hamConf", "Hammer + Confirmation", "হ্যামার + নিশ্চিতকরণ", 2, 1, "rev", "down", "conf", "i-1 হ্যামার (আগে ডাউনট্রেন্ড) এবং i বুলিশ ক্যান্ডেল হ্যামারের হাই-র উপরে ক্লোজ", function (g, i) { return bull(g, i) && g.bs[i] >= 0.4 && g.c[i] > g.h[i - 1] && shape(g, i - 1, false) && cndCtx(g, i - 1).d === "down"; });
+  pat("invConf", "Inverted Hammer + Confirmation", "ইনভার্টেড হ্যামার + নিশ্চিতকরণ", 2, 1, "rev", "down", "conf", "i-1 ইনভার্টেড হ্যামার (ডাউনট্রেন্ডে) এবং i বুলিশ ক্যান্ডেল তার হাই-র উপরে ক্লোজ", function (g, i) { return bull(g, i) && g.bs[i] >= 0.4 && g.c[i] > g.h[i - 1] && shape(g, i - 1, true) && cndCtx(g, i - 1).d === "down"; });
+  pat("hangConf", "Hanging Man + Confirmation", "হ্যাঙ্গিং ম্যান + নিশ্চিতকরণ", 2, -1, "rev", "up", "conf", "i-1 হ্যাঙ্গিং ম্যান (আপট্রেন্ডে) এবং i বেয়ারিশ ক্যান্ডেল তার বডির নিচে ক্লোজ", function (g, i) { return bear(g, i) && g.bs[i] >= 0.4 && g.c[i] < bB(g, i - 1) && shape(g, i - 1, false) && cndCtx(g, i - 1).d === "up"; });
+  pat("ssConf", "Shooting Star + Confirmation", "শুটিং স্টার + নিশ্চিতকরণ", 2, -1, "rev", "up", "conf", "i-1 শুটিং স্টার (আপট্রেন্ডে) এবং i বেয়ারিশ ক্যান্ডেল তার বডির নিচে ক্লোজ", function (g, i) { return bear(g, i) && g.bs[i] >= 0.4 && g.c[i] < bB(g, i - 1) && shape(g, i - 1, true) && cndCtx(g, i - 1).d === "up"; });
+  pat("engBull", "Bullish Engulfing", "বুলিশ এনগালফিং", 2, 1, "rev", "down", "eng", "a বেয়ারিশ, i বুলিশ; O_i ≤ C_a এবং C_i ≥ O_a; বডি_i > বডি_a; বডি_i ≥ ০.৫ ATR", function (g, i) { var a = i - 1; return bear(g, a) && bull(g, i) && g.o[i] <= g.c[a] && g.c[i] >= g.o[a] && g.B[i] > g.B[a] && g.bs[i] >= 0.5; });
+  pat("engBear", "Bearish Engulfing", "বেয়ারিশ এনগালফিং", 2, -1, "rev", "up", "eng", "a বুলিশ, i বেয়ারিশ; O_i ≥ C_a এবং C_i ≤ O_a; বডি_i > বডি_a; বডি_i ≥ ০.৫ ATR", function (g, i) { var a = i - 1; return bull(g, a) && bear(g, i) && g.o[i] >= g.c[a] && g.c[i] <= g.o[a] && g.B[i] > g.B[a] && g.bs[i] >= 0.5; });
+  pat("krBull", "Bullish Key Reversal", "বুলিশ কী রিভার্সাল", 2, 1, "rev", "down", "eng", "লো_i < লো_a এবং ক্লোজ_i > হাই_a (ডাউনট্রেন্ডে নতুন লো করে আগের হাই-র উপরে ক্লোজ)", function (g, i) { var a = i - 1; return g.l[i] < g.l[a] && g.c[i] > g.h[a]; });
+  pat("krBear", "Bearish Key Reversal", "বেয়ারিশ কী রিভার্সাল", 2, -1, "rev", "up", "eng", "হাই_i > হাই_a এবং ক্লোজ_i < লো_a", function (g, i) { var a = i - 1; return g.h[i] > g.h[a] && g.c[i] < g.l[a]; });
+  pat("railBull", "Bullish Railroad Tracks", "বুলিশ রেলরোড ট্র্যাকস", 2, 1, "rev", "down", "eng", "a লং বেয়ারিশ, i লং বুলিশ (বডি ≥ ১ ATR); বডি ও রেঞ্জ প্রায় সমান (পার্থক্য ≤ ১৫%/২০%)", function (g, i) { var a = i - 1; return bear(g, a) && bull(g, i) && g.bs[a] >= 1 && g.bs[i] >= 1 && Math.abs(g.B[a] - g.B[i]) <= 0.15 * Math.max(g.B[a], g.B[i]) && Math.abs(g.R[a] - g.R[i]) <= 0.2 * Math.max(g.R[a], g.R[i]); });
+  pat("railBear", "Bearish Railroad Tracks", "বেয়ারিশ রেলরোড ট্র্যাকস", 2, -1, "rev", "up", "eng", "a লং বুলিশ, i লং বেয়ারিশ; বডি ও রেঞ্জ প্রায় সমান", function (g, i) { var a = i - 1; return bull(g, a) && bear(g, i) && g.bs[a] >= 1 && g.bs[i] >= 1 && Math.abs(g.B[a] - g.B[i]) <= 0.15 * Math.max(g.B[a], g.B[i]) && Math.abs(g.R[a] - g.R[i]) <= 0.2 * Math.max(g.R[a], g.R[i]); });
+  pat("outBull", "Bullish Outside Bar", "বুলিশ আউটসাইড বার", 2, 1, "rev", "down", "eng", "হাই_i > হাই_a এবং লো_i < লো_a; বুলিশ; ক্লোজ_i > ক্লোজ_a; ক্লোজ রেঞ্জের উপরের ৪০%-এ", function (g, i) { var a = i - 1; return g.h[i] > g.h[a] && g.l[i] < g.l[a] && bull(g, i) && g.c[i] > g.c[a] && g.cp[i] >= 0.6; });
+  pat("outBear", "Bearish Outside Bar", "বেয়ারিশ আউটসাইড বার", 2, -1, "rev", "up", "eng", "হাই_i > হাই_a এবং লো_i < লো_a; বেয়ারিশ; ক্লোজ_i < ক্লোজ_a; ক্লোজ রেঞ্জের নিচের ৪০%-এ", function (g, i) { var a = i - 1; return g.h[i] > g.h[a] && g.l[i] < g.l[a] && bear(g, i) && g.c[i] < g.c[a] && g.cp[i] <= 0.4; });
+  pat("haramiBull", "Bullish Harami", "বুলিশ হারামি", 2, 1, "rev", "down", "harami", "a লং বেয়ারিশ (≥০.৮ ATR); i বুলিশ; i-এর বডি a-এর বডির ভেতরে; বডি_i ≤ ৫০% বডি_a; i ডোজি নয়", function (g, i) { var a = i - 1; return bear(g, a) && lng(g, a) && bull(g, i) && g.bp[i] > 0.10 && bodyIn(g, i, a) && g.B[i] <= 0.5 * g.B[a]; });
+  pat("haramiBear", "Bearish Harami", "বেয়ারিশ হারামি", 2, -1, "rev", "up", "harami", "a লং বুলিশ; i বেয়ারিশ; বডি a-এর ভেতরে; বডি_i ≤ ৫০% বডি_a", function (g, i) { var a = i - 1; return bull(g, a) && lng(g, a) && bear(g, i) && g.bp[i] > 0.10 && bodyIn(g, i, a) && g.B[i] <= 0.5 * g.B[a]; });
+  pat("hcBull", "Bullish Harami Cross", "বুলিশ হারামি ক্রস", 2, 1, "rev", "down", "harami", "a লং বেয়ারিশ; i ডোজি (বডি ≤ ১০%) যার বডি a-এর বডির ভেতরে", function (g, i) { var a = i - 1; return bear(g, a) && lng(g, a) && dj(g, i) && g.bs[i] >= 0 && bT(g, i) < bT(g, a) && bB(g, i) > bB(g, a) && g.rs[i] > 0.05; });
+  pat("hcBear", "Bearish Harami Cross", "বেয়ারিশ হারামি ক্রস", 2, -1, "rev", "up", "harami", "a লং বুলিশ; i ডোজি যার বডি a-এর বডির ভেতরে", function (g, i) { var a = i - 1; return bull(g, a) && lng(g, a) && dj(g, i) && bT(g, i) < bT(g, a) && bB(g, i) > bB(g, a) && g.rs[i] > 0.05; });
+  pat("piercing", "Piercing Line", "পিয়ার্সিং লাইন", 2, 1, "rev", "down", "pierce", "a লং বেয়ারিশ; i বুলিশ; O_i ≤ C_a; ক্লোজ_i > a-এর বডির মধ্যবিন্দু এবং < O_a", function (g, i) { var a = i - 1; return bear(g, a) && lng(g, a) && bull(g, i) && g.o[i] <= g.c[a] && g.c[i] > g.mid[a] && g.c[i] < g.o[a]; });
+  pat("darkCloud", "Dark Cloud Cover", "ডার্ক ক্লাউড কভার", 2, -1, "rev", "up", "pierce", "a লং বুলিশ; i বেয়ারিশ; O_i ≥ C_a; ক্লোজ_i < a-এর বডির মধ্যবিন্দু এবং > O_a", function (g, i) { var a = i - 1; return bull(g, a) && lng(g, a) && bear(g, i) && g.o[i] >= g.c[a] && g.c[i] < g.mid[a] && g.c[i] > g.o[a]; });
+  function neck(lo, hi) { return function (g, i) { var a = i - 1; if (!(bear(g, a) && lng(g, a) && bull(g, i) && g.o[i] <= g.c[a])) return false; var x = (g.c[i] - g.c[a]) / g.B[a]; return x > lo && x <= hi; }; }
+  pat("onNeck", "On-Neck", "অন-নেক", 2, -1, "cont", "down", "neck", "a লং বেয়ারিশ; i বুলিশ, O_i ≤ C_a; ক্লোজ_i ≈ C_a (−১০% … +২% বডি_a) — দুর্বল রিবাউন্ড", neck(-0.10001, 0.02));
+  pat("inNeck", "In-Neck", "ইন-নেক", 2, -1, "cont", "down", "neck", "i-এর ক্লোজ a-এর ক্লোজের সামান্য উপরে (+২% … +১২% বডি_a)", neck(0.02, 0.12));
+  pat("thrusting", "Thrusting Line", "থ্রাস্টিং লাইন", 2, -1, "cont", "down", "neck", "i-এর ক্লোজ a-এর বডির ভেতরে কিন্তু মধ্যবিন্দুর নিচে (+১২% … +৫০% বডি_a)", neck(0.12, 0.5));
+  pat("ctaBull", "Bullish Counterattack (Meeting Lines)", "বুলিশ কাউন্টারঅ্যাটাক", 2, 1, "rev", "down", "meet", "a লং বেয়ারিশ, i লং বুলিশ; |C_i − C_a| ≤ ০.১ ATR", function (g, i) { var a = i - 1; return bear(g, a) && lng(g, a) && bull(g, i) && lng(g, i) && Math.abs(g.c[i] - g.c[a]) <= 0.1 * g.A[i]; });
+  pat("ctaBear", "Bearish Counterattack (Meeting Lines)", "বেয়ারিশ কাউন্টারঅ্যাটাক", 2, -1, "rev", "up", "meet", "a লং বুলিশ, i লং বেয়ারিশ; |C_i − C_a| ≤ ০.১ ATR", function (g, i) { var a = i - 1; return bull(g, a) && lng(g, a) && bear(g, i) && lng(g, i) && Math.abs(g.c[i] - g.c[a]) <= 0.1 * g.A[i]; });
+  pat("sepBull", "Bullish Separating Lines", "বুলিশ সেপারেটিং লাইনস", 2, 1, "cont", "up", "sep", "আগে আপট্রেন্ড; a বেয়ারিশ, i বুলিশ (বডি ≥ ০.৬ ATR, বডি ≥ ৭০% রেঞ্জ); |O_i − O_a| ≤ ০.১ ATR", function (g, i) { var a = i - 1; return bear(g, a) && bull(g, i) && g.bs[i] >= 0.6 && g.bp[i] >= 0.7 && Math.abs(g.o[i] - g.o[a]) <= 0.1 * g.A[i]; });
+  pat("sepBear", "Bearish Separating Lines", "বেয়ারিশ সেপারেটিং লাইনস", 2, -1, "cont", "down", "sep", "আগে ডাউনট্রেন্ড; a বুলিশ, i বেয়ারিশ; |O_i − O_a| ≤ ০.১ ATR", function (g, i) { var a = i - 1; return bull(g, a) && bear(g, i) && g.bs[i] >= 0.6 && g.bp[i] >= 0.7 && Math.abs(g.o[i] - g.o[a]) <= 0.1 * g.A[i]; });
+  pat("tweezTop", "Tweezer Top", "টুইজার টপ", 2, -1, "rev", "up", "tweez", "আগে আপট্রেন্ড; a বুলিশ, i বেয়ারিশ (বডি ≥ ০.৩ ATR); |হাই_i − হাই_a| ≤ ০.১ ATR", function (g, i) { var a = i - 1; return bull(g, a) && bear(g, i) && g.bs[a] >= 0.3 && g.bs[i] >= 0.3 && Math.abs(g.h[i] - g.h[a]) <= 0.1 * g.A[i]; });
+  pat("tweezBot", "Tweezer Bottom", "টুইজার বটম", 2, 1, "rev", "down", "tweez", "আগে ডাউনট্রেন্ড; a বেয়ারিশ, i বুলিশ; |লো_i − লো_a| ≤ ০.১ ATR", function (g, i) { var a = i - 1; return bear(g, a) && bull(g, i) && g.bs[a] >= 0.3 && g.bs[i] >= 0.3 && Math.abs(g.l[i] - g.l[a]) <= 0.1 * g.A[i]; });
+  pat("kickBull", "Bullish Kicker", "বুলিশ কিকার", 2, 1, "rev", "any", "kick", "a বেয়ারিশ (বডি ≥ ৮০% রেঞ্জ); i বুলিশ (বডি ≥ ৮০%, ≥ ০.৮ ATR); O_i > O_a (আগের ওপেনের উপরে গ্যাপ)", function (g, i) { var a = i - 1; return bear(g, a) && bull(g, i) && g.bp[a] >= 0.8 && g.bp[i] >= 0.8 && g.bs[i] >= 0.8 && g.o[i] > g.o[a]; });
+  pat("kickBear", "Bearish Kicker", "বেয়ারিশ কিকার", 2, -1, "rev", "any", "kick", "a বুলিশ (বডি ≥ ৮০%); i বেয়ারিশ (বডি ≥ ৮০%, ≥ ০.৮ ATR); O_i < O_a", function (g, i) { var a = i - 1; return bull(g, a) && bear(g, i) && g.bp[a] >= 0.8 && g.bp[i] >= 0.8 && g.bs[i] >= 0.8 && g.o[i] < g.o[a]; });
+  pat("matchLow", "Matching Low", "ম্যাচিং লো", 2, 1, "rev", "down", "match", "দুটোই বেয়ারিশ (বডি ≥ ০.৩ ATR); |C_i − C_a| ≤ ০.০৫ ATR", function (g, i) { var a = i - 1; return bear(g, a) && bear(g, i) && g.bs[a] >= 0.3 && g.bs[i] >= 0.3 && Math.abs(g.c[i] - g.c[a]) <= 0.05 * g.A[i]; });
+  pat("matchHigh", "Matching High", "ম্যাচিং হাই", 2, -1, "rev", "up", "match", "দুটোই বুলিশ; |C_i − C_a| ≤ ০.০৫ ATR", function (g, i) { var a = i - 1; return bull(g, a) && bull(g, i) && g.bs[a] >= 0.3 && g.bs[i] >= 0.3 && Math.abs(g.c[i] - g.c[a]) <= 0.05 * g.A[i]; });
+  pat("homing", "Homing Pigeon", "হোমিং পিজিয়ন", 2, 1, "rev", "down", "harami", "a লং বেয়ারিশ; i-ও বেয়ারিশ এবং তার বডি a-এর বডির ভেতরে (ছোট)", function (g, i) { var a = i - 1; return bear(g, a) && lng(g, a) && bear(g, i) && bodyIn(g, i, a) && g.B[i] < g.B[a]; });
+  pat("winUp", "Rising Window (Gap Up)", "রাইজিং উইন্ডো (গ্যাপ-আপ)", 2, 1, "cont", "up", "gap", "লো_i > হাই_a (শ্যাডো-গ্যাপ উপরে); আগে আপট্রেন্ড", function (g, i) { return g.l[i] > g.h[i - 1]; });
+  pat("winDn", "Falling Window (Gap Down)", "ফলিং উইন্ডো (গ্যাপ-ডাউন)", 2, -1, "cont", "down", "gap", "হাই_i < লো_a (শ্যাডো-গ্যাপ নিচে); আগে ডাউনট্রেন্ড", function (g, i) { return g.h[i] < g.l[i - 1]; });
+  pat("dstarBull", "Bullish Doji Star", "বুলিশ ডোজি স্টার", 2, 1, "rev", "down", "star2", "a লং বেয়ারিশ; i ডোজি, তার বডির উপরপ্রান্ত ≤ C_a", function (g, i) { var a = i - 1; return bear(g, a) && lng(g, a) && dj(g, i) && g.rs[i] > 0.05 && bT(g, i) <= g.c[a]; });
+  pat("dstarBear", "Bearish Doji Star", "বেয়ারিশ ডোজি স্টার", 2, -1, "rev", "up", "star2", "a লং বুলিশ; i ডোজি, তার বডির নিচপ্রান্ত ≥ C_a", function (g, i) { var a = i - 1; return bull(g, a) && lng(g, a) && dj(g, i) && g.rs[i] > 0.05 && bB(g, i) >= g.c[a]; });
+  pat("inside", "Inside Bar", "ইনসাইড বার", 2, 0, "neu", "any", "inside", "হাই_i < হাই_a এবং লো_i > লো_a (সংকোচন)", function (g, i) { return g.h[i] < g.h[i - 1] && g.l[i] > g.l[i - 1]; });
+  /* ---------- ৩ ক্যান্ডেল (a = i-2, b = i-1, i) ---------- */
+  function star(doji, up) {
+    return function (g, i) {
+      var a = i - 2, b = i - 1; if (!(lng(g, a) && (doji ? dj(g, b) && g.rs[b] > 0.05 : g.bp[b] > 0.10 && g.B[b] <= 0.5 * g.B[a]))) return false;
+      if (up) return bear(g, a) && bT(g, b) <= g.c[a] + 0.25 * g.B[a] && bull(g, i) && g.c[i] > g.mid[a] && g.bs[i] >= 0.6;
+      return bull(g, a) && bB(g, b) >= g.c[a] - 0.25 * g.B[a] && bear(g, i) && g.c[i] < g.mid[a] && g.bs[i] >= 0.6;
+    };
+  }
+  pat("babyBull", "Bullish Abandoned Baby", "বুলিশ অ্যাবানডনড বেবি", 3, 1, "rev", "down", "star", "a লং বেয়ারিশ; b ডোজি যার হাই < লো_a (পূর্ণ গ্যাপ); i লং বুলিশ যার লো > হাই_b", function (g, i) { var a = i - 2, b = i - 1; return bear(g, a) && lng(g, a) && dj(g, b) && g.h[b] < g.l[a] && bull(g, i) && g.bs[i] >= 0.6 && g.l[i] > g.h[b]; });
+  pat("babyBear", "Bearish Abandoned Baby", "বেয়ারিশ অ্যাবানডনড বেবি", 3, -1, "rev", "up", "star", "a লং বুলিশ; b ডোজি যার লো > হাই_a; i লং বেয়ারিশ যার হাই < লো_b", function (g, i) { var a = i - 2, b = i - 1; return bull(g, a) && lng(g, a) && dj(g, b) && g.l[b] > g.h[a] && bear(g, i) && g.bs[i] >= 0.6 && g.h[i] < g.l[b]; });
+  pat("mdsBull", "Morning Doji Star", "মর্নিং ডোজি স্টার", 3, 1, "rev", "down", "star", "a লং বেয়ারিশ; b ডোজি (বডির উপরপ্রান্ত ≤ C_a + ২৫% বডি_a); i বুলিশ, ক্লোজ > a-এর মধ্যবিন্দু", star(true, true));
+  pat("edsBear", "Evening Doji Star", "ইভনিং ডোজি স্টার", 3, -1, "rev", "up", "star", "a লং বুলিশ; b ডোজি; i বেয়ারিশ, ক্লোজ < a-এর মধ্যবিন্দু", star(true, false));
+  pat("msBull", "Morning Star", "মর্নিং স্টার", 3, 1, "rev", "down", "star", "a লং বেয়ারিশ; b ছোট বডি (≤ ৫০% বডি_a, ডোজি নয়) নিচে; i বুলিশ (≥ ০.৬ ATR), ক্লোজ > a-এর মধ্যবিন্দু", star(false, true));
+  pat("esBear", "Evening Star", "ইভনিং স্টার", 3, -1, "rev", "up", "star", "a লং বুলিশ; b ছোট বডি উপরে; i বেয়ারিশ, ক্লোজ < a-এর মধ্যবিন্দু", star(false, false));
+  pat("triBull", "Bullish Tri-Star", "বুলিশ ট্রাই-স্টার", 3, 1, "rev", "down", "star", "তিনটাই ডোজি; মাঝেরটার মধ্যবিন্দু দুই পাশেরগুলোর চেয়ে ≥ ০.১ ATR নিচে", function (g, i) { var a = i - 2, b = i - 1; return dj(g, a) && dj(g, b) && dj(g, i) && g.rs[a] > 0.05 && g.rs[b] > 0.05 && g.rs[i] > 0.05 && g.mid[b] <= g.mid[a] - 0.1 * g.A[i] && g.mid[b] <= g.mid[i] - 0.1 * g.A[i]; });
+  pat("triBear", "Bearish Tri-Star", "বেয়ারিশ ট্রাই-স্টার", 3, -1, "rev", "up", "star", "তিনটাই ডোজি; মাঝেরটার মধ্যবিন্দু দুই পাশের চেয়ে ≥ ০.১ ATR উপরে", function (g, i) { var a = i - 2, b = i - 1; return dj(g, a) && dj(g, b) && dj(g, i) && g.rs[a] > 0.05 && g.rs[b] > 0.05 && g.rs[i] > 0.05 && g.mid[b] >= g.mid[a] + 0.1 * g.A[i] && g.mid[b] >= g.mid[i] + 0.1 * g.A[i]; });
+  function soldiers(up, ident) {
+    return function (g, i) {
+      var k, a = i - 2;
+      for (k = a; k <= i; k++) { if (up ? !bull(g, k) : !bear(g, k)) return false; if (g.bs[k] < 0.7 || g.bp[k] < 0.6) return false; if (up ? g.cp[k] < 0.7 : g.cp[k] > 0.3) return false; }
+      for (k = a + 1; k <= i; k++) {
+        if (up ? !(g.c[k] > g.c[k - 1] && g.o[k] > g.o[k - 1] && g.o[k] < g.c[k - 1]) : !(g.c[k] < g.c[k - 1] && g.o[k] < g.o[k - 1] && g.o[k] > g.c[k - 1])) return false;
+        if (ident && Math.abs(g.o[k] - g.c[k - 1]) > 0.1 * g.A[k]) return false;
+      }
+      return true;
+    };
+  }
+  pat("tws", "Three White Soldiers", "থ্রি হোয়াইট সোলজার্স", 3, 1, "rev", "notup", "soldier", "তিনটা পরপর বুলিশ (বডি ≥ ০.৭ ATR, বডি ≥ ৬০%, ক্লোজ রেঞ্জের উপরের ৩০%-এ); প্রতিটার ওপেন আগের বডির ভেতরে; ক্লোজ ক্রমে উঁচু", soldiers(true, false));
+  pat("tbc3", "Identical Three Crows", "আইডেন্টিকাল থ্রি ক্রোজ", 3, -1, "rev", "notdown", "soldier", "থ্রি ব্ল্যাক ক্রোজ + প্রতিটার ওপেন আগের ক্লোজের ±০.১ ATR-এর মধ্যে", soldiers(false, true));
+  pat("tbc", "Three Black Crows", "থ্রি ব্ল্যাক ক্রোজ", 3, -1, "rev", "notdown", "soldier", "তিনটা পরপর বেয়ারিশ (বডি ≥ ০.৭ ATR, ক্লোজ রেঞ্জের নিচের ৩০%-এ); ওপেন আগের বডির ভেতরে; ক্লোজ ক্রমে নিচু", soldiers(false, false));
+  pat("advBlock", "Advance Block", "অ্যাডভান্স ব্লক", 3, -1, "rev", "up", "block", "তিনটা বুলিশ, ক্লোজ ক্রমে উঁচু, ওপেন আগের বডির ভেতরে; বডি ক্রমে ছোট; উপরের শ্যাডো ক্রমে বড়", function (g, i) { var a = i - 2, b = i - 1, k; for (k = a; k <= i; k++) if (!bull(g, k) || g.bs[k] < 0.3) return false; return g.c[b] > g.c[a] && g.c[i] > g.c[b] && g.o[b] > g.o[a] && g.o[b] < g.c[a] && g.o[i] > g.o[b] && g.o[i] < g.c[b] && g.B[b] < g.B[a] && g.B[i] < g.B[b] && g.UW[b] > g.UW[a] && g.UW[i] > g.UW[b]; });
+  pat("delib", "Deliberation (Stalled Pattern)", "ডেলিবারেশন (স্টল্ড)", 3, -1, "rev", "up", "block", "a, b লং বুলিশ (≥ ০.৮ ATR), ক্লোজ উঁচু হচ্ছে; i ছোট বুলিশ (বডি ≤ ৫০% বডি_b) যার ওপেন ≥ C_b − ০.১ ATR", function (g, i) { var a = i - 2, b = i - 1; return bull(g, a) && bull(g, b) && bull(g, i) && lng(g, a) && lng(g, b) && g.c[b] > g.c[a] && g.B[i] <= 0.5 * g.B[b] && g.o[i] >= g.c[b] - 0.1 * g.A[i]; });
+  pat("in3Up", "Three Inside Up", "থ্রি ইনসাইড আপ", 3, 1, "rev", "down", "three", "বুলিশ হারামি (a লং বেয়ারিশ, b বুলিশ ভেতরে) + i বুলিশ যার ক্লোজ > O_a", function (g, i) { var a = i - 2, b = i - 1; return bear(g, a) && lng(g, a) && bull(g, b) && bodyIn(g, b, a) && bull(g, i) && g.c[i] > g.o[a]; });
+  pat("in3Dn", "Three Inside Down", "থ্রি ইনসাইড ডাউন", 3, -1, "rev", "up", "three", "বেয়ারিশ হারামি + i বেয়ারিশ যার ক্লোজ < O_a", function (g, i) { var a = i - 2, b = i - 1; return bull(g, a) && lng(g, a) && bear(g, b) && bodyIn(g, b, a) && bear(g, i) && g.c[i] < g.o[a]; });
+  pat("out3Up", "Three Outside Up", "থ্রি আউটসাইড আপ", 3, 1, "rev", "down", "three", "বুলিশ এনগালফিং (a, b) + i বুলিশ যার ক্লোজ > C_b", function (g, i) { var a = i - 2, b = i - 1; return bear(g, a) && bull(g, b) && g.o[b] <= g.c[a] && g.c[b] >= g.o[a] && g.B[b] > g.B[a] && bull(g, i) && g.c[i] > g.c[b]; });
+  pat("out3Dn", "Three Outside Down", "থ্রি আউটসাইড ডাউন", 3, -1, "rev", "up", "three", "বেয়ারিশ এনগালফিং + i বেয়ারিশ যার ক্লোজ < C_b", function (g, i) { var a = i - 2, b = i - 1; return bull(g, a) && bear(g, b) && g.o[b] >= g.c[a] && g.c[b] <= g.o[a] && g.B[b] > g.B[a] && bear(g, i) && g.c[i] < g.c[b]; });
+  pat("south3", "Three Stars in the South", "থ্রি স্টার্স ইন দ্য সাউথ", 3, 1, "rev", "down", "three", "তিনটা বেয়ারিশ; বডি ক্রমে ছোট; a-এর নিচের শ্যাডো ≥ ৪০%; লো ক্রমে উঁচু; i প্রায় মারুবোজু (≥ ৮০%) b-এর রেঞ্জের ভেতরে", function (g, i) { var a = i - 2, b = i - 1; return bear(g, a) && bear(g, b) && bear(g, i) && g.B[a] > g.B[b] && g.B[b] > g.B[i] && g.LW[a] >= 0.4 * g.R[a] && g.l[b] >= g.l[a] && g.l[i] >= g.l[b] && g.bp[i] >= 0.8 && g.h[i] <= g.h[b]; });
+  pat("river3", "Unique Three River Bottom", "ইউনিক থ্রি রিভার বটম", 3, 1, "rev", "down", "three", "a লং বেয়ারিশ; b বেয়ারিশ হারামি-সদৃশ নতুন নিচু লো-সহ (নিচের শ্যাডো ≥ বডি); i ছোট বুলিশ (≤ ০.৪ ATR) যার ক্লোজ < C_b", function (g, i) { var a = i - 2, b = i - 1; return bear(g, a) && lng(g, a) && bear(g, b) && g.o[b] <= g.o[a] && g.c[b] >= g.c[a] && g.l[b] < g.l[a] && g.LW[b] >= g.B[b] && bull(g, i) && g.bs[i] <= 0.4 && g.c[i] < g.c[b] && g.o[i] >= g.l[b]; });
+  pat("twoCrows", "Two Crows", "টু ক্রোজ", 3, -1, "rev", "up", "crows", "a লং বুলিশ; b বেয়ারিশ যার বডি C_a-এর উপরে (গ্যাপ); i বেয়ারিশ যার ওপেন b-এর বডির ভেতরে এবং ক্লোজ a-এর বডির ভেতরে", function (g, i) { var a = i - 2, b = i - 1; return bull(g, a) && lng(g, a) && bear(g, b) && bB(g, b) > g.c[a] && bear(g, i) && g.o[i] < g.o[b] && g.o[i] > g.c[b] && g.c[i] < g.c[a] && g.c[i] > g.o[a]; });
+  pat("ugCrows", "Upside Gap Two Crows", "আপসাইড গ্যাপ টু ক্রোজ", 3, -1, "rev", "up", "crows", "a লং বুলিশ; b ছোট বেয়ারিশ (≤ ০.৬ ATR) গ্যাপ-আপ; i বেয়ারিশ যা b-কে গ্রাস করে (O_i ≥ O_b, C_i ≤ C_b) কিন্তু C_i > C_a", function (g, i) { var a = i - 2, b = i - 1; return bull(g, a) && lng(g, a) && bear(g, b) && g.bs[b] <= 0.6 && bB(g, b) > g.c[a] && bear(g, i) && g.o[i] >= g.o[b] && g.c[i] <= g.c[b] && g.c[i] > g.c[a]; });
+  pat("tasukiUp", "Upside Tasuki Gap", "আপসাইড তাসুকি গ্যাপ", 3, 1, "cont", "up", "gap3", "a, b বুলিশ, b-এর ওপেন > C_a (গ্যাপ); i বেয়ারিশ যার ওপেন b-এর বডির ভেতরে ও ক্লোজ গ্যাপের ভেতরে (C_a < C_i < O_b)", function (g, i) { var a = i - 2, b = i - 1; return bull(g, a) && bull(g, b) && g.o[b] > g.c[a] && bear(g, i) && g.o[i] < g.c[b] && g.o[i] > g.o[b] && g.c[i] < g.o[b] && g.c[i] > g.c[a]; });
+  pat("tasukiDn", "Downside Tasuki Gap", "ডাউনসাইড তাসুকি গ্যাপ", 3, -1, "cont", "down", "gap3", "a, b বেয়ারিশ, b-এর ওপেন < C_a; i বুলিশ যার ওপেন b-এর বডির ভেতরে ও ক্লোজ গ্যাপের ভেতরে", function (g, i) { var a = i - 2, b = i - 1; return bear(g, a) && bear(g, b) && g.o[b] < g.c[a] && bull(g, i) && g.o[i] > g.c[b] && g.o[i] < g.o[b] && g.c[i] > g.o[b] && g.c[i] < g.c[a]; });
+  pat("gap3Up", "Upside Gap Three Methods", "আপসাইড গ্যাপ থ্রি মেথডস", 3, 1, "cont", "up", "gap3", "a, b বুলিশ, b গ্যাপ-আপ (O_b > C_a); i বেয়ারিশ যার ওপেন b-এর বডির ভেতরে ও ক্লোজ a-এর বডির ভেতরে (গ্যাপ ভরাট)", function (g, i) { var a = i - 2, b = i - 1; return bull(g, a) && bull(g, b) && g.o[b] > g.c[a] && bear(g, i) && g.o[i] < g.c[b] && g.o[i] > g.o[b] && g.c[i] <= g.c[a] && g.c[i] >= g.o[a]; });
+  pat("gap3Dn", "Downside Gap Three Methods", "ডাউনসাইড গ্যাপ থ্রি মেথডস", 3, -1, "cont", "down", "gap3", "a, b বেয়ারিশ, b গ্যাপ-ডাউন; i বুলিশ যা গ্যাপ ভরাট করে a-এর বডিতে ক্লোজ", function (g, i) { var a = i - 2, b = i - 1; return bear(g, a) && bear(g, b) && g.o[b] < g.c[a] && bull(g, i) && g.o[i] > g.c[b] && g.o[i] < g.o[b] && g.c[i] >= g.c[a] && g.c[i] <= g.o[a]; });
+  pat("sbsUp", "Side-by-Side White Lines (Up-gap)", "সাইড-বাই-সাইড হোয়াইট লাইনস (আপ-গ্যাপ)", 3, 1, "cont", "up", "sbs", "a বুলিশ; b, i বুলিশ; b-এর ওপেন > C_a (গ্যাপ-আপ); |O_i − O_b| ≤ ০.১ ATR; বডি প্রায় সমান (≤ ৩০% ব্যবধান)", function (g, i) { var a = i - 2, b = i - 1; return bull(g, a) && bull(g, b) && bull(g, i) && g.o[b] > g.c[a] && Math.abs(g.o[i] - g.o[b]) <= 0.1 * g.A[i] && Math.abs(g.B[i] - g.B[b]) <= 0.3 * Math.max(g.B[i], g.B[b]) && g.bs[b] >= 0.3; });
+  pat("sbsDn", "Side-by-Side White Lines (Down-gap)", "সাইড-বাই-সাইড হোয়াইট লাইনস (ডাউন-গ্যাপ)", 3, -1, "cont", "down", "sbs", "a বেয়ারিশ; b, i বুলিশ; b-এর ক্লোজ < C_a (গ্যাপ-ডাউন); |O_i − O_b| ≤ ০.১ ATR (বেয়ারিশ কন্টিনিউয়েশন)", function (g, i) { var a = i - 2, b = i - 1; return bear(g, a) && bull(g, b) && bull(g, i) && g.c[b] < g.c[a] && Math.abs(g.o[i] - g.o[b]) <= 0.1 * g.A[i] && Math.abs(g.B[i] - g.B[b]) <= 0.3 * Math.max(g.B[i], g.B[b]) && g.bs[b] >= 0.3; });
+  pat("sandwich", "Stick Sandwich", "স্টিক স্যান্ডউইচ", 3, 1, "rev", "down", "three", "a বেয়ারিশ; b বুলিশ যার ক্লোজ > O_a; i বেয়ারিশ যার ক্লোজ ≈ C_a (±০.১ ATR)", function (g, i) { var a = i - 2, b = i - 1; return bear(g, a) && bull(g, b) && g.c[b] > g.o[a] && bear(g, i) && Math.abs(g.c[i] - g.c[a]) <= 0.1 * g.A[i]; });
+  pat("ibUp", "Bullish Inside Bar Breakout", "বুলিশ ইনসাইড বার ব্রেকআউট", 3, 1, "cont", "any", "ibo", "b ইনসাইড বার (a-এর ভেতরে); i বুলিশ (≥ ০.৫ ATR) যার ক্লোজ > হাই_a", function (g, i) { var a = i - 2, b = i - 1; return g.h[b] < g.h[a] && g.l[b] > g.l[a] && bull(g, i) && g.bs[i] >= 0.5 && g.c[i] > g.h[a]; });
+  pat("ibDn", "Bearish Inside Bar Breakout", "বেয়ারিশ ইনসাইড বার ব্রেকআউট", 3, -1, "cont", "any", "ibo", "b ইনসাইড বার; i বেয়ারিশ (≥ ০.৫ ATR) যার ক্লোজ < লো_a", function (g, i) { var a = i - 2, b = i - 1; return g.h[b] < g.h[a] && g.l[b] > g.l[a] && bear(g, i) && g.bs[i] >= 0.5 && g.c[i] < g.l[a]; });
+  pat("dblInside", "Double Inside Bar", "ডাবল ইনসাইড বার", 3, 0, "neu", "any", "inside", "পরপর দুই ক্যান্ডেল b, i দুটোই a-এর রেঞ্জের ভেতরে (গভীর সংকোচন)", function (g, i) { var a = i - 2, b = i - 1; return g.h[b] < g.h[a] && g.l[b] > g.l[a] && g.h[i] < g.h[a] && g.l[i] > g.l[a]; });
+  pat("tbrBull", "Bullish Three-Bar Reversal", "বুলিশ থ্রি-বার রিভার্সাল", 3, 1, "rev", "down", "tbr", "a বেয়ারিশ; b-এর লো a ও i-এর লো-র চেয়ে নিচে (নতুন লো); i বুলিশ যার ক্লোজ > হাই_b", function (g, i) { var a = i - 2, b = i - 1; return bear(g, a) && g.l[b] < g.l[a] && g.l[b] < g.l[i] && bull(g, i) && g.c[i] > g.h[b]; });
+  pat("tbrBear", "Bearish Three-Bar Reversal", "বেয়ারিশ থ্রি-বার রিভার্সাল", 3, -1, "rev", "up", "tbr", "a বুলিশ; b-এর হাই a ও i-এর হাই-র চেয়ে উপরে; i বেয়ারিশ যার ক্লোজ < লো_b", function (g, i) { var a = i - 2, b = i - 1; return bull(g, a) && g.h[b] > g.h[a] && g.h[b] > g.h[i] && bear(g, i) && g.c[i] < g.l[b]; });
+  /* ---------- ৪–৫ ক্যান্ডেল ---------- */
+  pat("hikBull", "Bullish Hikkake", "বুলিশ হিক্কাকে (ফলস ব্রেক)", 4, 1, "rev", "down", "hik", "m মাদার, n ইনসাইড বার; f-এর হাই < হাই_n ও লো < লো_n (নিচে ফলস ব্রেক); i-এর ক্লোজ > হাই_n", function (g, i) { var m = i - 3, n = i - 2, f = i - 1; return g.h[n] < g.h[m] && g.l[n] > g.l[m] && g.h[f] < g.h[n] && g.l[f] < g.l[n] && g.c[i] > g.h[n]; });
+  pat("hikBear", "Bearish Hikkake", "বেয়ারিশ হিক্কাকে (ফলস ব্রেক)", 4, -1, "rev", "up", "hik", "m মাদার, n ইনসাইড বার; f-এর হাই > হাই_n ও লো > লো_n (উপরে ফলস ব্রেক); i-এর ক্লোজ < লো_n", function (g, i) { var m = i - 3, n = i - 2, f = i - 1; return g.h[n] < g.h[m] && g.l[n] > g.l[m] && g.h[f] > g.h[n] && g.l[f] > g.l[n] && g.c[i] < g.l[n]; });
+  pat("tlsBull", "Bullish Three-Line Strike", "বুলিশ থ্রি-লাইন স্ট্রাইক", 4, 1, "cont", "up", "strike", "তিন বুলিশ সোলজার (ক্রমে উঁচু ক্লোজ) + i বেয়ারিশ যার ক্লোজ < প্রথমটার ওপেন", function (g, i) { var a = i - 3, b = i - 2, c = i - 1; return bull(g, a) && bull(g, b) && bull(g, c) && g.c[b] > g.c[a] && g.c[c] > g.c[b] && g.bs[a] >= 0.4 && g.bs[b] >= 0.4 && g.bs[c] >= 0.4 && bear(g, i) && g.o[i] >= g.c[c] - 0.1 * g.A[i] && g.c[i] < g.o[a]; });
+  pat("tlsBear", "Bearish Three-Line Strike", "বেয়ারিশ থ্রি-লাইন স্ট্রাইক", 4, -1, "cont", "down", "strike", "তিন বেয়ারিশ ক্রো (ক্রমে নিচু ক্লোজ) + i বুলিশ যার ক্লোজ > প্রথমটার ওপেন", function (g, i) { var a = i - 3, b = i - 2, c = i - 1; return bear(g, a) && bear(g, b) && bear(g, c) && g.c[b] < g.c[a] && g.c[c] < g.c[b] && g.bs[a] >= 0.4 && g.bs[b] >= 0.4 && g.bs[c] >= 0.4 && bull(g, i) && g.o[i] <= g.c[c] + 0.1 * g.A[i] && g.c[i] > g.o[a]; });
+  pat("hikConcealed", "Concealing Baby Swallow", "কনসিলিং বেবি সোয়ালো", 4, 1, "rev", "down", "swallow", "a, b বেয়ারিশ মারুবোজু (≥ ৯০%); c বেয়ারিশ, O_c < C_b ও হাই_c > C_b; i বেয়ারিশ যা c-কে শ্যাডোসহ গ্রাস করে", function (g, i) { var a = i - 3, b = i - 2, c = i - 1; return bear(g, a) && bear(g, b) && g.bp[a] >= 0.9 && g.bp[b] >= 0.9 && bear(g, c) && g.o[c] < g.c[b] && g.h[c] > g.c[b] && bear(g, i) && g.o[i] >= g.h[c] && g.c[i] <= g.l[c]; });
+  function methods(up, mat) {
+    return function (g, i) {
+      var a = i - 4, k;
+      if (up ? !(bull(g, a) && g.bs[a] >= 1.0) : !(bear(g, a) && g.bs[a] >= 1.0)) return false;
+      for (k = a + 1; k <= i - 1; k++) {
+        if (g.bs[k] > 0.6 || (up ? !bear(g, k) : !bull(g, k))) return false;
+        if (g.l[k] < g.l[a] || (!mat && g.h[k] > g.h[a])) return false;
+        if (mat) { if (up ? g.l[k] < g.mid[a] : g.h[k] > g.mid[a]) return false; } else { if (up ? g.l[k] < g.o[a] : g.h[k] > g.o[a]) return false; }
+      }
+      if (mat && (up ? !(g.o[a + 1] > g.c[a]) : !(g.o[a + 1] < g.c[a]))) return false;
+      if (up) return bull(g, i) && g.bs[i] >= 0.8 && g.c[i] > (mat ? Math.max(g.h[a + 1], g.h[a + 2], g.h[a + 3]) : g.c[a]);
+      return bear(g, i) && g.bs[i] >= 0.8 && g.c[i] < (mat ? Math.min(g.l[a + 1], g.l[a + 2], g.l[a + 3]) : g.c[a]);
+    };
+  }
+  pat("matHold", "Bullish Mat Hold", "বুলিশ ম্যাট হোল্ড", 5, 1, "cont", "up", "meth", "a লং বুলিশ; b গ্যাপ-আপ (O_b > C_a); তিন ছোট বেয়ারিশ a-এর মধ্যবিন্দুর উপরে থাকে; i লং বুলিশ যা তিনটার হাই-র উপরে ক্লোজ", methods(true, true));
+  pat("rise3", "Rising Three Methods", "রাইজিং থ্রি মেথডস", 5, 1, "cont", "up", "meth", "a লং বুলিশ; তিনটা ছোট বেয়ারিশ (≤ ০.৬ ATR) a-এর রেঞ্জ ও ওপেনের উপরে থাকে; i লং বুলিশ যার ক্লোজ > C_a", methods(true, false));
+  pat("fall3", "Falling Three Methods", "ফলিং থ্রি মেথডস", 5, -1, "cont", "down", "meth", "a লং বেয়ারিশ; তিনটা ছোট বুলিশ a-এর রেঞ্জ ও ওপেনের নিচে থাকে; i লং বেয়ারিশ যার ক্লোজ < C_a", methods(false, false));
+  pat("ladderBot", "Ladder Bottom", "ল্যাডার বটম", 5, 1, "rev", "down", "ladder", "তিনটা বেয়ারিশ (ওপেন ও ক্লোজ ক্রমে নিচু); চতুর্থ বেয়ারিশে উপরের শ্যাডো ≥ বডি; i বুলিশ যার ওপেন > O_d ও ক্লোজ > হাই_d", function (g, i) { var a = i - 4, b = i - 3, c = i - 2, d = i - 1; return bear(g, a) && bear(g, b) && bear(g, c) && g.o[b] < g.o[a] && g.c[b] < g.c[a] && g.o[c] < g.o[b] && g.c[c] < g.c[b] && g.bs[a] >= 0.5 && g.bs[b] >= 0.5 && g.bs[c] >= 0.5 && bear(g, d) && g.UW[d] >= g.B[d] && bull(g, i) && g.o[i] > g.o[d] && g.c[i] > g.h[d]; });
+  pat("ladderTop", "Ladder Top", "ল্যাডার টপ", 5, -1, "rev", "up", "ladder", "তিনটা বুলিশ (ওপেন-ক্লোজ ক্রমে উঁচু); চতুর্থ বুলিশে নিচের শ্যাডো ≥ বডি; i বেয়ারিশ যার ওপেন < O_d ও ক্লোজ < লো_d", function (g, i) { var a = i - 4, b = i - 3, c = i - 2, d = i - 1; return bull(g, a) && bull(g, b) && bull(g, c) && g.o[b] > g.o[a] && g.c[b] > g.c[a] && g.o[c] > g.o[b] && g.c[c] > g.c[b] && g.bs[a] >= 0.5 && g.bs[b] >= 0.5 && g.bs[c] >= 0.5 && bull(g, d) && g.LW[d] >= g.B[d] && bear(g, i) && g.o[i] < g.o[d] && g.c[i] < g.l[d]; });
+  pat("breakBull", "Bullish Breakaway", "বুলিশ ব্রেকঅ্যাওয়ে", 5, 1, "rev", "down", "breakaway", "a লং বেয়ারিশ; b বেয়ারিশ গ্যাপ-ডাউন (O_b < C_a); c, d-এর ক্লোজ ক্রমে নিচু; i লং বুলিশ যার ক্লোজ গ্যাপের ভেতরে (O_b < C_i < C_a)", function (g, i) { var a = i - 4, b = i - 3, c = i - 2, d = i - 1; return bear(g, a) && lng(g, a) && bear(g, b) && g.o[b] < g.c[a] && g.c[c] < g.c[b] && g.c[d] < g.c[c] && bull(g, i) && g.bs[i] >= 0.8 && g.c[i] > g.o[b] && g.c[i] < g.c[a]; });
+  pat("breakBear", "Bearish Breakaway", "বেয়ারিশ ব্রেকঅ্যাওয়ে", 5, -1, "rev", "up", "breakaway", "a লং বুলিশ; b বুলিশ গ্যাপ-আপ (O_b > C_a); c, d-এর ক্লোজ ক্রমে উঁচু; i লং বেয়ারিশ যার ক্লোজ গ্যাপের ভেতরে", function (g, i) { var a = i - 4, b = i - 3, c = i - 2, d = i - 1; return bull(g, a) && lng(g, a) && bull(g, b) && g.o[b] > g.c[a] && g.c[c] > g.c[b] && g.c[d] > g.c[c] && bear(g, i) && g.bs[i] >= 0.8 && g.c[i] < g.o[b] && g.c[i] > g.c[a]; });
+  function tower(up) {
+    return function (g, i) {
+      var a = i - 4, k;
+      if (up ? !(bear(g, a) && g.bs[a] >= 1.0) : !(bull(g, a) && g.bs[a] >= 1.0)) return false;
+      for (k = a + 1; k < i; k++) { if (g.bs[k] > 0.5 || g.h[k] > g.h[a] + 0.2 * g.A[k] || g.l[k] < g.l[a] - 0.5 * g.A[k]) return false; }
+      return up ? (bull(g, i) && g.bs[i] >= 1.0 && g.c[i] >= g.mid[a]) : (bear(g, i) && g.bs[i] >= 1.0 && g.c[i] <= g.mid[a]);
+    };
+  }
+  pat("towerBot", "Tower Bottom", "টাওয়ার বটম", 5, 1, "rev", "down", "tower", "a লং বেয়ারিশ; তিনটা ছোট বডি (≤ ০.৫ ATR) a-এর রেঞ্জের কাছে; i লং বুলিশ যার ক্লোজ ≥ a-এর মধ্যবিন্দু", tower(true));
+  pat("towerTop", "Tower Top", "টাওয়ার টপ", 5, -1, "rev", "up", "tower", "a লং বুলিশ; তিনটা ছোট বডি; i লং বেয়ারিশ যার ক্লোজ ≤ a-এর মধ্যবিন্দু", tower(false));
+  function island(up) {
+    return function (g, i) {
+      var j, k;
+      for (j = i - 1; j >= Math.max(1, i - 6); j--) {
+        if (up ? !(g.h[j] < g.l[j - 1]) : !(g.l[j] > g.h[j - 1])) continue;            // j-তে গ্যাপ
+        var ok = true, ext = up ? -Infinity : Infinity;
+        for (k = j; k < i; k++) { if (up ? g.h[k] >= g.l[j - 1] : g.l[k] <= g.h[j - 1]) { ok = false; break; } ext = up ? Math.max(ext, g.h[k]) : Math.min(ext, g.l[k]); }
+        if (ok && (up ? g.l[i] > ext : g.h[i] < ext)) return true;
+      }
+      return false;
+    };
+  }
+  pat("islandBull", "Bullish Island Reversal", "বুলিশ আইল্যান্ড রিভার্সাল", 3, 1, "rev", "down", "island", "নিচে গ্যাপ-ডাউন, ১–৫ ক্যান্ডেল গ্যাপের নিচে 'দ্বীপ', তারপর i-তে গ্যাপ-আপ (লো_i > দ্বীপের সব হাই)", island(true));
+  pat("islandBear", "Bearish Island Reversal", "বেয়ারিশ আইল্যান্ড রিভার্সাল", 3, -1, "rev", "up", "island", "উপরে গ্যাপ-আপ, দ্বীপ, তারপর i-তে গ্যাপ-ডাউন", island(false));
+  function round(bottom) {                                                     // ২১ ক্যান্ডেলের ক্লোজে দ্বিঘাত ফিট (সাউসার/ডাম্পলিং)
+    return function (g, i) {
+      var N = 21, s = i - N + 1, k, sx = 0, sy = 0, sxx = 0, sxy = 0, sx3 = 0, sx4 = 0, sx2y = 0; if (s < 0) return false;
+      var y = [], mn = Infinity, mx = -Infinity;
+      for (k = 0; k < N; k++) { var v = g.c[s + k]; y.push(v); if (v < mn) mn = v; if (v > mx) mx = v; }
+      var m0 = 0; y.forEach(function (v) { m0 += v; }); m0 /= N;
+      var xs = [], ys = [], mxy = 0;
+      for (k = 0; k < N; k++) { xs.push((k - 10) / 10); ys.push((y[k] - m0) / g.A[i]); }
+      for (k = 0; k < N; k++) { var x = xs[k], v2 = ys[k]; sx += x; sxx += x * x; sx3 += x * x * x; sx4 += x * x * x * x; sy += v2; sxy += x * v2; sx2y += x * x * v2; }
+      // normal equations  [N sx sxx; sx sxx sx3; sxx sx3 sx4] [c0 c1 c2]^T = [sy sxy sx2y]^T  (Cramer)
+      function det3(a, b, c, d, e, f, gg, h, ii) { return a * (e * ii - f * h) - b * (d * ii - f * gg) + c * (d * h - e * gg); }
+      var D = det3(N, sx, sxx, sx, sxx, sx3, sxx, sx3, sx4); if (Math.abs(D) < 1e-9) return false;
+      var c0 = det3(sy, sx, sxx, sxy, sxx, sx3, sx2y, sx3, sx4) / D, c1 = det3(N, sy, sxx, sx, sxy, sx3, sxx, sx2y, sx4) / D, c2 = det3(N, sx, sy, sx, sxx, sxy, sxx, sx3, sx2y) / D;
+      var sst = 0, sse = 0; for (k = 0; k < N; k++) { var f = c0 + c1 * xs[k] + c2 * xs[k] * xs[k]; sse += (ys[k] - f) * (ys[k] - f); sst += ys[k] * ys[k]; }
+      var r2 = sst > 0 ? 1 - sse / sst : 0, vx = c2 !== 0 ? -c1 / (2 * c2) : 99;     // শীর্ষবিন্দুর x ∈ [-1,1]
+      if (r2 < 0.85 || Math.abs(c2) < 1.0) return false;                           // যথেষ্ট বাঁকা ও ভালো ফিট
+      if (!(vx > -0.5 && vx < 0.5)) return false;                                  // শীর্ষবিন্দু উইন্ডোর মাঝের দিকে
+      if (bottom) return c2 > 0 && (g.c[s] - mn) >= 1.5 * g.A[i] && (g.c[i] - mn) >= 1.5 * g.A[i] && g.c[i] > g.c[i - 1] && g.c[i - 1] > g.c[i - 2];
+      return c2 < 0 && (mx - g.c[s]) >= 1.5 * g.A[i] && (mx - g.c[i]) >= 1.5 * g.A[i] && g.c[i] < g.c[i - 1] && g.c[i - 1] < g.c[i - 2];
+    };
+  }
+  pat("roundBot", "Rounding Bottom (Saucer)", "রাউন্ডিং বটম (সসার)", 21, 1, "rev", "any", "round", "২১ ক্যান্ডেলের ক্লোজে দ্বিঘাত ফিট: R² ≥ ০.৮৫, অবতল (বক্রতা ≥ ১.০ ATR-একক), শীর্ষবিন্দু মাঝের দিকে, দুই প্রান্ত ≥ ১.৫ ATR উপরে, শেষ ক্লোজ ঊর্ধ্বমুখী", round(true));
+  pat("roundTop", "Rounding Top (Dumpling)", "রাউন্ডিং টপ (ডাম্পলিং)", 21, -1, "rev", "any", "round", "২১ ক্যান্ডেলের দ্বিঘাত ফিট উত্তল; শীর্ষ মাঝের দিকে; দুই প্রান্ত ≥ ১.৫ ATR নিচে; শেষ ক্লোজ নিম্নমুখী", round(false));
+  function vrev(bottom) {
+    return function (g, i) {
+      var j, k, pj = -1;
+      for (j = i - 2; j >= i - 5 && j >= 4; j--) {                                // j = তীক্ষ্ণ পিভট (সর্বশেষ ৭ ক্যান্ডেলে সবচেয়ে নিচু লো / উঁচু হাই)
+        var ext = bottom ? g.l[j] : g.h[j], okx = true;
+        for (k = i - 7; k <= i; k++) if (k >= 0 && k !== j && (bottom ? g.l[k] <= ext : g.h[k] >= ext)) { okx = false; break; }
+        if (okx) { pj = j; break; }
+      }
+      if (pj < 0) return false;
+      var pre = bottom ? g.c[pj - 3] - g.l[pj] : g.h[pj] - g.c[pj - 3], post = bottom ? g.c[i] - g.l[pj] : g.h[pj] - g.c[i];
+      return pre >= 2.5 * g.A[i] && post >= 0.8 * pre && (bottom ? bull(g, i) : bear(g, i));
+    };
+  }
+  pat("vBot", "V-Bottom (Spike Reversal)", "ভি-বটম (স্পাইক রিভার্সাল)", 8, 1, "rev", "any", "vrev", "সর্বশেষ ৭ ক্যান্ডেলে তীক্ষ্ণ নিচু লো (j); ৩ ক্যান্ডেলে পতন ≥ ২.৫ ATR; i-এর ক্লোজ সেই পতনের ≥ ৮০% ফেরত পেয়েছে; i বুলিশ", vrev(true));
+  pat("vTop", "V-Top (Spike Reversal)", "ভি-টপ (স্পাইক রিভার্সাল)", 8, -1, "rev", "any", "vrev", "তীক্ষ্ণ উঁচু হাই; ৩ ক্যান্ডেলে ওঠা ≥ ২.৫ ATR; i-এর ক্লোজ ≥ ৮০% ফেরত নিয়েছে; i বেয়ারিশ", vrev(false));
+  function flag(up) {
+    return function (g, i) {
+      var f, k;
+      for (f = 3; f <= 6; f++) {
+        var p1 = i - f, p0 = p1 - 5; if (p0 < 0) continue;
+        var pole = up ? g.c[p1] - g.c[p0] : g.c[p0] - g.c[p1]; if (pole < 3.0 * g.A[p1]) continue;
+        var hi = -Infinity, lo = Infinity, okf = true, rf = 0, rp = 0, ext = up ? -Infinity : Infinity;
+        for (k = p0 + 1; k <= p1; k++) { rp += g.R[k]; ext = up ? Math.max(ext, g.h[k]) : Math.min(ext, g.l[k]); }
+        for (k = p1 + 1; k < i; k++) { hi = Math.max(hi, g.h[k]); lo = Math.min(lo, g.l[k]); rf += g.R[k]; if (up ? g.h[k] > ext + 0.2 * g.A[k] : g.l[k] < ext - 0.2 * g.A[k]) okf = false; }
+        if (!okf) continue;
+        if (up ? !(lo >= g.c[p1] - 0.5 * pole) : !(hi <= g.c[p1] + 0.5 * pole)) continue;       // রিট্রেস ≤ ৫০%
+        if (!(rf / (f - 1) < rp / 5)) continue;                                                  // ফ্ল্যাগের গড় রেঞ্জ < পোলের গড় রেঞ্জ
+        if (up ? (bull(g, i) && g.bs[i] >= 0.5 && g.c[i] > hi) : (bear(g, i) && g.bs[i] >= 0.5 && g.c[i] < lo)) return true;
+      }
+      return false;
+    };
+  }
+  pat("flagBull", "Bull Flag Breakout", "বুল ফ্ল্যাগ ব্রেকআউট", 11, 1, "cont", "any", "flag", "৫ ক্যান্ডেলে পোল ≥ ৩ ATR উপরে; ৩–৬ ক্যান্ডেল সংকীর্ণ ফ্ল্যাগ (রিট্রেস ≤ ৫০%, গড় রেঞ্জ ছোট); i বুলিশ ক্যান্ডেল ফ্ল্যাগের হাই-র উপরে ক্লোজ", flag(true));
+  pat("flagBear", "Bear Flag Breakout", "বিয়ার ফ্ল্যাগ ব্রেকআউট", 11, -1, "cont", "any", "flag", "৫ ক্যান্ডেলে পোল ≥ ৩ ATR নিচে; ৩–৬ ক্যান্ডেল সংকীর্ণ ফ্ল্যাগ; i বেয়ারিশ ক্যান্ডেল ফ্ল্যাগের লো-র নিচে ক্লোজ", flag(false));
+  return L;
+}
+var CND_PATS = cndPats();
+var CND_BY = {}; CND_PATS.forEach(function (p, k) { p.rank = k; CND_BY[p.id] = p; });
+/* i-তম ক্যান্ডেলে শেষ হওয়া সব বৈধ প্যাটার্ন (প্রসঙ্গ-সহ), পরিবার অনুযায়ী ডুপ্লিকেট ও বিরোধী লেবেল বাদ */
+function cndDetectAt(g, i) {
+  var out = [], k, p;
+  for (k = 0; k < CND_PATS.length; k++) {
+    p = CND_PATS[k];
+    var s = i - p.nb + 1; if (s < 1 || i < 12) continue;
+    var ctx = cndCtx(g, s), ok = false;
+    if (p.ctx === "up" && ctx.d !== "up") continue;
+    if (p.ctx === "down" && ctx.d !== "down") continue;
+    if (p.ctx === "notup" && ctx.d === "up") continue;
+    if (p.ctx === "notdown" && ctx.d === "down") continue;
+    try { ok = p.fn(g, i); } catch (e) { ok = false; }
+    if (!ok) continue;
+    var dir = typeof p.dir === "function" ? p.dir(ctx.d) : p.dir;
+    out.push({ pid: p.id, i: i, s: s, nb: p.nb, dir: dir, type: p.type, ctx: ctx, rank: k, fam: p.fam });
+  }
+  // ডুপ্লিকেট: একই পরিবারে শুধু সবচেয়ে নির্দিষ্ট (টেবিলে আগেরটা) প্যাটার্ন
+  var seen = {}, res = [];
+  out.forEach(function (d) { if (seen[d.fam]) return; seen[d.fam] = 1; res.push(d); });
+  // বিরোধী দিক: একই শেষ-ক্যান্ডেলে বুলিশ ও বেয়ারিশ দুটোই থাকলে বেশি-ক্যান্ডেলের (বেশি নির্দিষ্ট) দিকটাই থাকে; সমান হলে দুই দিকের সব দিকনির্দেশক লেবেল বাদ (বিরোধ)
+  var mu = 0, me = 0;
+  res.forEach(function (d) { var w = Math.min(d.nb, 5); if (d.dir > 0) mu = Math.max(mu, w); else if (d.dir < 0) me = Math.max(me, w); });
+  if (mu && me) {
+    if (mu === me) {
+      var ru = res.some(function (d) { return d.dir > 0 && d.type === "rev" && Math.min(d.nb, 5) === mu; }), re = res.some(function (d) { return d.dir < 0 && d.type === "rev" && Math.min(d.nb, 5) === me; });
+      if (ru !== re) res = res.filter(function (d) { return d.dir === 0 || (d.dir > 0) === ru; });
+      else res = res.filter(function (d) { return d.dir === 0; });
+    }
+    else res = res.filter(function (d) { return d.dir === 0 || (d.dir > 0) === (mu > me); });
+  }
+  return res;
+}
+
+/* ================= CND — মেট্রিক্স, সিকোয়েন্স, ভলিউম, ব্রেকআউট, ইতিহাস-পরিসংখ্যান, স্কোর, ব্যাখ্যা ================= */
+function cndClamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+function cndWilson(w, n) {
+  if (!n) return { lo: 0, hi: 1 };
+  var z = 1.96, p = w / n, d = 1 + z * z / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+  return { lo: Math.max(0, (c - m) / d), hi: Math.min(1, (c + m) / d) };
+}
+function cndTs(t) { try { return new Date(t).toLocaleString("bn-BD", { timeZone: "Asia/Dhaka", hour12: false, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); } catch (e) { return String(t); } }
+function cndFx(v) { return typeof fmt === "function" ? fmt(v) : String(+v.toFixed(2)); }
+/* প্রতিটি ক্যান্ডেলের পতাকা — সবই OHLC-ভিত্তিক অনুমান (আসল অর্ডার ফ্লো নয়) */
+function cndFlags(g, i) {
+  var f = [], o = g.o[i], c = g.c[i], R = g.R[i], up = c > o, dn = c < o, k, mr = 0;
+  if (i >= 20) { for (k = i - 20; k < i; k++) mr += g.R[k]; mr /= 20; }
+  var rel = mr > 0 ? R / mr : NaN, ctx = cndCtx(g, i);
+  if (R <= 0) return { f: ["no-range"], rel: rel, ctx: ctx };
+  if (up && g.bs[i] >= 0.8 && g.cp[i] >= 0.7) f.push("buyP");
+  if (dn && g.bs[i] >= 0.8 && g.cp[i] <= 0.3) f.push("sellP");
+  if (g.UW[i] >= 0.5 * R && g.rs[i] >= 0.8) f.push("upRej");
+  if (g.LW[i] >= 0.5 * R && g.rs[i] >= 0.8) f.push("loRej");
+  if ((up && g.cp[i] < 0.4) || (dn && g.cp[i] > 0.6)) f.push("weakClose");
+  if ((up && g.cp[i] >= 0.8) || (dn && g.cp[i] <= 0.2)) f.push("strongClose");
+  if (g.bs[i] >= 1.2 && g.bp[i] >= 0.7 && (up ? g.cp[i] >= 0.75 : g.cp[i] <= 0.25)) f.push("momentum");
+  if (g.bp[i] <= 0.3 && g.rs[i] < 1.0) f.push("indecision");
+  var net = ctx.net; if ((up && net >= 2 && g.rs[i] >= 1.8 && g.cp[i] < 0.6) || (dn && net <= -2 && g.rs[i] >= 1.8 && g.cp[i] > 0.4)) f.push("exhaust");
+  if (g.rs[i] >= 3 || (isFinite(rel) && rel >= 3)) f.push("abnormal");
+  return { f: f, rel: rel, ctx: ctx };
+}
+var CND_FLAG_BN = { buyP: "শক্তিশালী ক্রয়-চাপ (OHLC-অনুমান)", sellP: "শক্তিশালী বিক্রয়-চাপ (OHLC-অনুমান)", upRej: "উপরের উইকে রিজেকশন", loRej: "নিচের উইকে রিজেকশন", weakClose: "দুর্বল ক্লোজ", strongClose: "শক্তিশালী ক্লোজ", momentum: "মোমেন্টাম ক্যান্ডেল", indecision: "অনিশ্চয়তা (ইনডিসিশন)", exhaust: "এক্সহশন ক্যান্ডেল", abnormal: "অস্বাভাবিক বড় চলন", "no-range": "রেঞ্জ শূন্য" };
+function cndMetric(P, g, i) {
+  var o = g.o[i], c = g.c[i], B = g.B[i], fl = cndFlags(g, i);
+  return { i: i, t: P.t[i], o: o, h: g.h[i], l: g.l[i], c: c, body: B, uw: g.UW[i], lw: g.LW[i], range: g.R[i], bodyRange: g.bp[i], uwBody: B > 0 ? g.UW[i] / B : null, lwBody: B > 0 ? g.LW[i] / B : null, closePos: g.cp[i],
+    dir: c > o ? 1 : c < o ? -1 : 0, strength: Math.round(cndClamp(g.bs[i] / 1.5, 0, 1) * 100), relSize: fl.rel, atrSize: g.rs[i], bodyAtr: g.bs[i], flags: fl.f, atr: g.A[i], rv: g.rv[i] };
+}
+/* স্তর-নৈকট্য: প্যাটার্নের চরম বিন্দু কোনো S/R-এর ০.৫ ATR-এর মধ্যে? */
+function cndLevelNear(g, P, M, d) {
+  if (!M || !M.srShow) return null;
+  var A = g.A[d.i], ext = d.dir > 0 ? Infinity : -Infinity, k, best = null;
+  for (k = d.s; k <= d.i; k++) ext = d.dir > 0 ? Math.min(ext, g.l[k]) : Math.max(ext, g.h[k]);
+  M.srShow.forEach(function (z) { var dd = Math.abs(z.p - ext); if (dd <= 0.5 * A && (d.dir > 0 ? z.p <= ext + 0.5 * A : z.p >= ext - 0.5 * A) && (!best || dd < best.dd)) best = { p: z.p, dd: dd }; });
+  return best;
+}
+function cndVolConf(g, i) {
+  if (!g.hasVol) return { st: "na", rv: NaN };
+  var rv = g.rv[i]; if (!isFinite(rv)) return { st: "na", rv: NaN };
+  return { st: rv >= 1.3 ? "confirmed" : rv < 0.8 ? "weak" : "neutral", rv: rv };
+}
+/* শক্তি = ভিত্তি ২৫ + আকার(≤২০) + প্রসঙ্গ(≤২০) + ভলিউম(≤১৫) + S/R নৈকট্য(≤১৫) + মাল্টি-বার বোনাস(≤৫) */
+function cndStrengthOf(g, P, M, d) {
+  var p = CND_BY[d.pid], A = g.A[d.i], k, mb = 0, ex = 0;
+  for (k = d.s; k <= d.i; k++) { mb = Math.max(mb, g.bs[k]); ex = Math.max(ex, g.rs[k]); }
+  var size = 20 * cndClamp(mb / 1.5, 0, 1), ctx = p.ctx === "any" ? 8 : 20 * d.ctx.q * (d.ctx.d === "flat" ? 0.5 : 1) + 8;
+  var vc = cndVolConf(g, d.i), vol = vc.st === "confirmed" ? 15 : vc.st === "neutral" ? 7 : 0;
+  var lv = cndLevelNear(g, P, M, d), lvl = d.dir !== 0 && lv ? 15 * (1 - lv.dd / (0.5 * A)) : 0, mul = d.nb >= 3 ? 5 : d.nb === 2 ? 2 : 0;
+  return { s: Math.round(cndClamp(25 + size + Math.min(20, ctx) + vol + lvl + mul, 0, 100)), vc: vc, lv: lv };
+}
+/* নিশ্চিতকরণ: পরের বন্ধ ক্যান্ডেল — শুধু সাম্প্রতিক ডিটেকশনে (শেষ বার না হলে) */
+function cndConfirm(g, d, n) {
+  if (d.dir === 0) return { st: "neutral", t: "নিরপেক্ষ প্যাটার্ন (দিক নেই)" };
+  var j = d.i + 1, ext = [Infinity, -Infinity], k; for (k = d.s; k <= d.i; k++) { ext[0] = Math.min(ext[0], g.l[k]); ext[1] = Math.max(ext[1], g.h[k]); }
+  if (j > n - 1) return { st: "pending", t: "প্রাথমিক — পরের ক্যান্ডেল বন্ধ না হওয়া পর্যন্ত নিশ্চিত নয়" };
+  if (d.dir > 0) return g.c[j] > g.h[d.i] ? { st: "confirmed", t: "নিশ্চিত — পরের ক্যান্ডেল সিগন্যাল-হাই-র উপরে ক্লোজ" } : g.c[j] < ext[0] ? { st: "failed", t: "ব্যর্থ — পরের ক্যান্ডেল প্যাটার্নের লো-র নিচে ক্লোজ" } : { st: "unresolved", t: "অমীমাংসিত — পরের ক্যান্ডেল কোনো দিকে নিশ্চিত করেনি" };
+  return g.c[j] < g.l[d.i] ? { st: "confirmed", t: "নিশ্চিত — পরের ক্যান্ডেল সিগন্যাল-লো-র নিচে ক্লোজ" } : g.c[j] > ext[1] ? { st: "failed", t: "ব্যর্থ — পরের ক্যান্ডেল প্যাটার্নের হাই-র উপরে ক্লোজ" } : { st: "unresolved", t: "অমীমাংসিত — পরের ক্যান্ডেল কোনো দিকে নিশ্চিত করেনি" };
+}
+/* ঐতিহাসিক পরিসংখ্যান: সংকেত = i-তম ক্যান্ডেলের ক্লোজ; ফল = i+1..i+H ক্যান্ডেল (শুধু সংকেতের পরের ডেটা)।
+   একই প্যাটার্নে ৩ ক্যান্ডেলের কুলডাউন (ওভারল্যাপ/ডুপ্লিকেট নমুনা নেই); কালানুক্রমিক ৫০/২০/৩০ ভাগ (ট্রেন/ভ্যালিডেশন/আনটাচড OOS) */
+function cndRegime(g, i) { if (i < 20) return "range"; var net = (g.c[i] - g.c[i - 20]) / g.A[i]; return net >= 3 ? "up" : net <= -3 ? "down" : "range"; }
+function cndAgg(S, cost) {
+  var n = S.length, w = 0, up = 0, dn = 0, r = 0, fav = 0, adv = 0, rn = 0, k;
+  for (k = 0; k < n; k++) { var s = S[k]; if (s.win) w++; if (s.raw > 0) up++; else if (s.raw < 0) dn++; r += s.ret; fav += s.mfe; adv += s.mae; }
+  var ci = cndWilson(w, n);
+  return { n: n, wins: w, fails: n - w, up: up, down: dn, wr: n ? w / n : NaN, lo: ci.lo, hi: ci.hi, ret: n ? r / n : NaN, net: n ? r / n - cost : NaN, fav: n ? fav / n : NaN, adv: n ? adv / n : NaN };
+}
+function cndHistory(g, det, n) {
+  var H = CND_H, lo = 12, hi = n - 1 - H, t1 = lo + 0.5 * (hi - lo), t2 = lo + 0.7 * (hi - lo), last = {}, S = {}, cost = typeof costRT === "function" ? costRT() : 0.0024, i, x;
+  if (hi - lo < 60) return { ok: false, why: "ইতিহাস কম (" + n + " ক্যান্ডেল)", stats: {}, H: H, split: null, cost: cost };
+  for (i = lo; i <= hi; i++) {
+    det[i].forEach(function (d) {
+      if (last[d.pid] !== undefined && i - last[d.pid] < 3) return; last[d.pid] = i;
+      var c0 = g.c[i], sg = d.dir || 1, mfe = 0, mae = 0, k;
+      for (k = i + 1; k <= i + H; k++) { mfe = Math.max(mfe, sg * ((sg > 0 ? g.h[k] : g.l[k]) - c0) / c0); mae = Math.max(mae, -sg * ((sg > 0 ? g.l[k] : g.h[k]) - c0) / c0); }
+      var raw = (g.c[i + H] - c0) / c0, ret = sg * raw;
+      (S[d.pid] = S[d.pid] || []).push({ i: i, dir: d.dir, raw: raw, ret: ret, win: d.dir === 0 ? raw > 0 : ret > 0, mfe: mfe, mae: mae, reg: cndRegime(g, i), sp: i < t1 ? 0 : i < t2 ? 1 : 2 });
+    });
+  }
+  var out = {};
+  Object.keys(S).forEach(function (pid) {
+    var A = S[pid], dirn = CND_BY[pid].dir !== 0 || A.some(function (s) { return s.dir !== 0; });
+    var all = cndAgg(A, cost), tr = cndAgg(A.filter(function (s) { return s.sp === 0; }), cost), va = cndAgg(A.filter(function (s) { return s.sp === 1; }), cost), oos = cndAgg(A.filter(function (s) { return s.sp === 2; }), cost);
+    var reg = {}; ["up", "down", "range"].forEach(function (r) { reg[r] = cndAgg(A.filter(function (s) { return s.reg === r; }), cost); });
+    var label = !dirn ? "neutral" : all.n < 30 ? "insufficient" : (all.lo > 0.5 && oos.n >= 10 && oos.wr >= 0.5) ? "ok" : "unproven";
+    out[pid] = { all: all, train: tr, val: va, oos: oos, reg: reg, label: label, samples: A };
+  });
+  return { ok: true, stats: out, H: H, split: { lo: lo, t1: Math.round(t1), t2: Math.round(t2), hi: hi }, cost: cost };
+}
+/* ---------- ভলিউম ---------- */
+function cndVolume(P, g, n) {
+  var i = n - 1, V = { has: g.hasVol, period: 20 };
+  if (!g.hasVol) { V.note = "এই ডেটায় ভলিউম নেই/অধিকাংশ ০ — ভলিউম-ভিত্তিক সব নিশ্চিতকরণ বন্ধ (কোনো ভলিউম বানানো হয়নি)"; return V; }
+  if (n < 26) { V.has = false; V.note = "ভলিউম হিসাবের জন্য ক্যান্ডেল কম"; return V; }
+  var k, s20 = 0, s5 = 0, sp = 0; for (k = i - 20; k < i; k++) s20 += P.v[k]; for (k = i - 4; k <= i; k++) s5 += P.v[k]; for (k = i - 24; k < i - 4; k++) sp += P.v[k];
+  V.cur = P.v[i]; V.avg = s20 / 20; V.rvol = g.rv[i]; V.from = P.t[i - 20]; V.to = P.t[i - 1]; V.avg5 = s5 / 5; V.avgPrev = sp / 20;
+  V.spike = V.rvol >= 2; V.expand = V.avgPrev > 0 && V.avg5 / V.avgPrev >= 1.3; V.contract = V.avgPrev > 0 && V.avg5 / V.avgPrev <= 0.7;
+  var hi10 = -Infinity, lo10 = Infinity; for (k = i - 10; k < i; k++) { hi10 = Math.max(hi10, g.c[k]); lo10 = Math.min(lo10, g.c[k]); }
+  V.div = null;
+  if (g.c[i] > hi10 && V.rvol < 0.8) V.div = { dir: -1, t: "দাম ১০-ক্যান্ডেল ক্লোজ-হাই ছাড়িয়েছে কিন্তু RVOL " + V.rvol.toFixed(2) + " < ০.৮ — ওঠায় ভলিউমের সমর্থন নেই (ঊর্ধ্বগতি দুর্বল)" };
+  else if (g.c[i] < lo10 && V.rvol < 0.8) V.div = { dir: 1, t: "দাম ১০-ক্যান্ডেল ক্লোজ-লো ছাড়িয়েছে কিন্তু RVOL " + V.rvol.toFixed(2) + " < ০.৮ — নামায় ভলিউম কম (বিক্রয়ের চাপ শুকিয়ে আসছে)" };
+  return V;
+}
+/* ---------- ৩০/৫০/৭৫/১০০ ক্যান্ডেল সিকোয়েন্স ---------- */
+function cndWin(P, g, w, n, det) {
+  var e = n - 1, s = n - w, k, bull = 0, bear = 0, mxB = 0, mxS = 0, run = 0, rd = 0, th = Math.floor(w / 3);
+  for (k = s; k <= e; k++) { var d = g.c[k] > g.o[k] ? 1 : g.c[k] < g.o[k] ? -1 : 0; if (d > 0) bull++; else if (d < 0) bear++; if (d !== 0 && d === rd) run++; else { run = d !== 0 ? 1 : 0; rd = d; } if (d > 0) mxB = Math.max(mxB, run); else if (d < 0) mxS = Math.max(mxS, run); }
+  var curRun = 0, cd0 = g.c[e] > g.o[e] ? 1 : g.c[e] < g.o[e] ? -1 : 0; for (k = e; k >= s && cd0 !== 0; k--) { var dd = g.c[k] > g.o[k] ? 1 : g.c[k] < g.o[k] ? -1 : 0; if (dd !== cd0) break; curRun++; }
+  function mean(arr, a, b) { var x = 0, c = 0; for (var q = a; q <= b; q++) { x += arr[q]; c++; } return c ? x / c : 0; }
+  var A0 = g.A[e], net = g.c[e] - g.c[s - 1 >= 0 ? s - 1 : s], bias = cndClamp(net / (A0 * Math.sqrt(w)) / 2, -1, 1);
+  var bF = mean(g.bs, s, s + th - 1), bM = mean(g.bs, s + th, e - th), bL = mean(g.bs, e - th + 1, e), rF = mean(g.R, s, s + th - 1), rL = mean(g.R, e - th + 1, e);
+  var wick = function (a, b) { var x = 0, c = 0; for (var q = a; q <= b; q++) { if (g.R[q] > 0) { x += (g.LW[q] - g.UW[q]) / g.R[q]; c++; } } return c ? x / c : 0; };
+  var wF = wick(s, s + th - 1), wL = wick(e - th + 1, e);
+  var hh = -Infinity, ll = Infinity; for (k = s; k <= e; k++) { hh = Math.max(hh, g.h[k]); ll = Math.min(ll, g.l[k]); }
+  var r10 = mean(g.R, e - 9, e), rAll = mean(g.R, s, e), comp = rAll > 0 ? r10 / rAll : 1;
+  var rzU = [], rzL = [];                                                                // বারবার রিজেকশন জোন (উইক-ক্লাস্টার)
+  function clus(list, side) {
+    var cl = []; list.forEach(function (q) { var px = q.p, f = null; cl.forEach(function (c) { if (Math.abs(c.p - px) <= 0.3 * A0) f = c; }); if (f) { f.p = (f.p * f.idx.length + px) / (f.idx.length + 1); f.idx.push(q.i); } else cl.push({ p: px, idx: [q.i], side: side }); });
+    return cl.filter(function (c) { return c.idx.length >= 2; });
+  }
+  var ul = [], lw = []; for (k = s; k <= e; k++) { if (g.UW[k] >= 0.4 * g.R[k] && g.rs[k] >= 0.8) ul.push({ i: k, p: g.h[k] }); if (g.LW[k] >= 0.4 * g.R[k] && g.rs[k] >= 0.8) lw.push({ i: k, p: g.l[k] }); }
+  rzU = clus(ul, -1); rzL = clus(lw, 1);
+  var aOld = P.atr[Math.max(1, e - 20)], atrCh = aOld > 0 ? P.atr[e] / aOld : 1;
+  var td = Math.abs(bias) >= 0.4 ? (bias > 0 ? 1 : -1) : 0, bodyRatio = bF > 0 ? bL / bF : 1;
+  var exhaust = td !== 0 && bodyRatio < 0.65 && (td > 0 ? wL < wF - 0.1 : wL > wF + 0.1);
+  var failed = null; for (k = e - 6; k <= e - 1; k++) { if (k < s) continue; if (g.bs[k] >= 1.2 && g.bp[k] >= 0.7) { var md = g.c[k] > g.o[k] ? 1 : -1, j; for (j = k + 1; j <= Math.min(e, k + 3); j++) if (md > 0 ? g.c[j] < g.o[k] : g.c[j] > g.o[k]) { failed = { i: k, dir: md, back: j }; break; } } }
+  var cons = Math.abs(net) <= 1.5 * A0 && (hh - ll) <= 6 * A0, prep = comp < 0.7 && (g.c[e] >= hh - 0.5 * A0 || g.c[e] <= ll + 0.5 * A0);
+  var combo = {}, pidsIn = {}; for (k = s; k <= e; k++) (det[k] || []).forEach(function (d) { pidsIn[d.pid] = (pidsIn[d.pid] || 0) + 1; });
+  var rep = Object.keys(pidsIn).filter(function (p) { return pidsIn[p] >= 2; }).sort(function (a, b) { return pidsIn[b] - pidsIn[a]; }).slice(0, 3).map(function (p) { return { pid: p, n: pidsIn[p] }; });
+  return { w: w, from: P.t[s], to: P.t[e], bull: bull, bear: bear, runBull: mxB, runBear: mxS, curRun: curRun * cd0, net: net, netAtr: net / A0, bias: bias, bodyF: bF, bodyL: bL, bodyRatio: bodyRatio, accel: bL > bM * 1.15 ? "acc" : bL < bM * 0.85 ? "dec" : "flat",
+    bodyTrend: bodyRatio >= 1.25 ? "expand" : bodyRatio <= 0.75 ? "contract" : "flat", wickF: wF, wickL: wL, comp: comp, volState: comp <= 0.7 ? "compress" : comp >= 1.4 ? "expand" : "normal", atrCh: atrCh, exhaust: exhaust, failed: failed, cons: cons, prep: prep, rzU: rzU, rzL: rzL, rep: rep, td: td, hh: hh, ll: ll };
+}
+function cndSeq(P, g, det, n) {
+  var out = { ok: true, wins: {} }, ws = [30, 50, 75, 100], wt = { 30: 0.4, 50: 0.3, 75: 0.2, 100: 0.1 }, tb = 0, tw = 0;
+  ws.forEach(function (w) { if (n >= w + 20) { var W = cndWin(P, g, w, n, det); out.wins[w] = W; tb += wt[w] * W.bias; tw += wt[w]; } });
+  if (!tw) { out.ok = false; out.why = "সিকোয়েন্স বিশ্লেষণের জন্য ক্যান্ডেল কম (" + n + ")"; return out; }
+  tb /= tw; var W30 = out.wins[30] || out.wins[50], td = Math.abs(tb) >= 0.3 ? (tb > 0 ? 1 : -1) : 0, s = 0, kind = "mixed";
+  if (W30.cons && !W30.prep) { kind = "consolidation"; s = 0; }
+  else if (W30.prep) { kind = "prep"; s = 0; }
+  else if (W30.exhaust && td) { kind = "reversal"; s = -td * 60; }
+  else if (W30.failed && W30.failed.i >= n - 7 && W30.failed.back >= n - 4) { kind = "failedMom"; s = -W30.failed.dir * 55; }
+  else if (td) { kind = "continuation"; s = td * 100 * Math.abs(tb) * (W30.accel === "dec" || W30.bodyTrend === "contract" ? 0.5 : 1); }
+  out.bias = tb; out.kind = kind; out.signed = Math.round(cndClamp(s, -100, 100)); out.W = W30;
+  return out;
+}
+/* ---------- ব্রেকআউট / রিট্রেস্ট / ফলস ব্রেকআউট ---------- */
+function cndBreakouts(P, g, M, n) {
+  var lvls = [], k, A = g.A[n - 1], out = [], seen = {};
+  (M && M.srShow || []).forEach(function (z) { lvls.push({ p: z.p, kind: "sr", t: z.touches || 0 }); });
+  if (n > 30) { var hi = -Infinity, lo = Infinity; for (k = n - 23; k < n - 3; k++) { hi = Math.max(hi, g.h[k]); lo = Math.min(lo, g.l[k]); } if (hi - lo <= 5 * A) { lvls.push({ p: hi, kind: "range", t: 0 }); lvls.push({ p: lo, kind: "range", t: 0 }); } }
+  lvls.forEach(function (L) {
+    var Lp = L.p, j, kk;
+    for (j = Math.max(2, n - 6); j <= n - 1; j++) {
+      var A1 = g.A[j];
+      [1, -1].forEach(function (dr) {
+        var beyond = function (x) { return dr > 0 ? x > Lp + 0.1 * A1 : x < Lp - 0.1 * A1; }, inside = function (x) { return dr > 0 ? x < Lp - 0.1 * A1 : x > Lp + 0.1 * A1; };
+        var vc = cndVolConf(g, j), body = g.bs[j] >= 0.5 && g.bp[j] >= 0.5 && (dr > 0 ? g.UW[j] : g.LW[j]) <= 0.35 * g.R[j] && (dr > 0 ? g.c[j] > g.o[j] : g.c[j] < g.o[j]);
+        var base = { level: Lp, lk: L.kind, i: j, t: P.t[j], rv: vc.rv, vc: vc.st };
+        function push(o) { var key = o.cls + "|" + o.dir + "|" + Math.round(Lp / (0.3 * A1)) + "|" + j; if (seen[key]) return; seen[key] = 1; for (var q in base) o[q] = base[q]; out.push(o); }
+        // ১) বন্ধ-ক্লোজে ব্রেক
+        if (beyond(g.c[j]) && !beyond(g.c[j - 1])) {
+          var failedAt = -1, held = false, retest = null, rrej = false, q;
+          for (q = j + 1; q <= n - 1; q++) { if (inside(g.c[q])) { if (q - j <= 3 && failedAt < 0) failedAt = q; } if (retest === null && (dr > 0 ? g.l[q] <= Lp + 0.3 * A1 && g.c[q] >= Lp : g.h[q] >= Lp - 0.3 * A1 && g.c[q] <= Lp)) { retest = q; rrej = dr > 0 ? (g.LW[q] >= 0.3 * g.R[q] || g.c[q] > g.o[q]) : (g.UW[q] >= 0.3 * g.R[q] || g.c[q] < g.o[q]); } }
+          if (j + 1 <= n - 1 && !inside(g.c[j + 1]) && (dr > 0 ? g.c[j + 1] > Lp : g.c[j + 1] < Lp)) held = true;
+          var cls = body && vc.st === "confirmed" ? "volBreak" : (!body || vc.st === "weak") ? "weakBreak" : "break";
+          var st = failedAt >= 0 ? "failed" : j === n - 1 ? "pending" : held ? "confirmed" : "unresolved";
+          var str = cndClamp(30 + (body ? 15 : 0) + (vc.st === "confirmed" ? 20 : vc.st === "neutral" ? 8 : 0) + (st === "confirmed" ? 20 : 0) + Math.min(10, L.t * 3) - (st === "failed" ? 40 : 0), 0, 100);
+          if (st === "failed") push({ cls: "failed", dir: -dr, ldir: dr, st: "failed", strength: Math.round(30 + (vc.st === "confirmed" ? 15 : 0) + 25), trap: dr > 0 ? "bull" : "bear", rejIdx: failedAt, why: "ক্লোজে " + cndFx(Lp) + " ছাড়ানোর পর " + (failedAt - j) + " ক্যান্ডেলের মধ্যে আবার ভেতরে ক্লোজ — " + (dr > 0 ? "বুল ট্র্যাপ" : "বিয়ার ট্র্যাপ") });
+          else push({ cls: cls, dir: dr, ldir: dr, st: st, strength: Math.round(str), range: L.kind === "range", why: "ক্লোজ " + cndFx(g.c[j]) + " স্তর " + cndFx(Lp) + " ছাড়িয়েছে; বডি " + g.bs[j].toFixed(2) + " ATR, RVOL " + (isFinite(vc.rv) ? vc.rv.toFixed(2) : "নেই") + (rrej ? "; রিট্রেস্টে স্তর ধরে রেখেছে" : "") });
+          if (retest !== null && failedAt < 0) push({ cls: rrej ? "retestRej" : "retest", dir: dr, ldir: dr, st: rrej ? "confirmed" : "unresolved", strength: rrej ? 70 : 45, i: retest, t: P.t[retest], why: "ব্রেকের পর দাম স্তর " + cndFx(Lp) + "-এ ফিরে " + (rrej ? "রিজেকশন দেখিয়ে স্তর ধরে রেখেছে (রিট্রেস্ট হোল্ড)" : "ছুঁয়েছে, ধরে রাখা এখনো নিশ্চিত নয়") });
+        }
+        // ২) লিকুইডিটি সুইপ / ফলস ব্রেকআউট: উইক ভেদ, ক্লোজ ভেতরে
+        if ((dr > 0 ? g.h[j] > Lp + 0.1 * A1 && g.c[j] < Lp : g.l[j] < Lp - 0.1 * A1 && g.c[j] > Lp) && g.rs[j] >= 0.6) {
+          var conf = j + 1 <= n - 1 && (dr > 0 ? g.c[j + 1] < g.c[j] : g.c[j + 1] > g.c[j]);
+          push({ cls: conf ? "falseBO" : "sweep", dir: -dr, ldir: dr, st: conf ? "confirmed" : j === n - 1 ? "pending" : "unresolved", strength: Math.round(cndClamp(35 + (vc.st === "confirmed" ? 20 : 0) + 15 * cndClamp((dr > 0 ? g.UW[j] : g.LW[j]) / g.R[j], 0, 1) + (conf ? 20 : 0), 0, 100)), trap: dr > 0 ? "bull" : "bear",
+            why: "উইক " + cndFx(dr > 0 ? g.h[j] : g.l[j]) + " স্তর " + cndFx(Lp) + " ভেদ করে ক্লোজ " + cndFx(g.c[j]) + " ভেতরে ফিরেছে" + (conf ? "; পরের ক্যান্ডেল উল্টো দিকে নিশ্চিত করেছে" : "; নিশ্চিতকরণ বাকি") + " (" + (dr > 0 ? "বুল ট্র্যাপ" : "বিয়ার ট্র্যাপ") + " সম্ভাবনা)" });
+        }
+      });
+    }
+  });
+  out.sort(function (a, b) { return b.i - a.i || b.strength - a.strength; });
+  return out;
+}
+var CND_BO_BN = { volBreak: "ভলিউম-নিশ্চিত ব্রেকআউট", weakBreak: "দুর্বল ব্রেকআউট", break: "ব্রেকআউট", failed: "ব্যর্থ ব্রেকআউট", falseBO: "ফলস ব্রেকআউট", sweep: "লিকুইডিটি সুইপ", retest: "ব্রেকআউট রিটেস্ট", retestRej: "রিটেস্ট রিজেকশন (হোল্ড)" };
+var CND_ST_BN = { confirmed: "নিশ্চিত", pending: "প্রাথমিক (পরের ক্যান্ডেল বাকি)", failed: "ব্যর্থ", unresolved: "অমীমাংসিত", neutral: "নিরপেক্ষ", na: "—" };
+function cndBoName(o) { var nm = CND_BO_BN[o.cls] || o.cls; if (o.cls === "break" || o.cls === "volBreak" || o.cls === "weakBreak") nm = (o.range ? "রেঞ্জ " : o.dir > 0 ? "রেজিস্ট্যান্স " : "সাপোর্ট ") + nm; return nm; }
+/* ================= মূল ফাংশন ================= */
+var cndCache = {};
+function cndAnalyze(P, M, key, srcTag) {
+  var C = { ok: false, ver: CND_VER, key: key, src: srcTag || "", nPat: CND_PATS.length };
+  try {
+    var n = P.n; if (n < 60) { C.err = "ক্যান্ডেল কম (" + n + " < ৬০) — বিশ্লেষণ বন্ধ"; return C; }
+    var kk, bad0 = 0; if (!P.c || P.c.length !== n || P.o.length !== n || P.h.length !== n || P.l.length !== n || P.v.length !== n || P.t.length !== n) { C.err = "ক্যান্ডেল অ্যারে অসম্পূর্ণ/অসঙ্গত — বিশ্লেষণ বন্ধ (কোনো ডেটা বানানো হয়নি)"; return C; }
+    for (kk = Math.max(0, n - 300); kk < n; kk++) if (!(isFinite(P.o[kk]) && isFinite(P.h[kk]) && isFinite(P.l[kk]) && isFinite(P.c[kk]) && P.h[kk] >= P.l[kk] && P.l[kk] > 0 && isFinite(P.v[kk]) && isFinite(P.t[kk]))) bad0++;
+    if (bad0) { C.err = "শেষ ৩০০ ক্যান্ডেলে " + bad0 + "টা অবৈধ মান (NaN/OHLC অসঙ্গত) — বিশ্লেষণ বন্ধ"; return C; }
+    var ck = [key, srcTag, P.t[n - 1], n, P.c[n - 1]].join("|"); if (cndCache[ck]) return cndCache[ck];
+    var g = cndPrep(P), det = [], i; for (i = 0; i < n; i++) det.push(i >= 12 ? cndDetectAt(g, i) : []);
+    C.hasVol = g.hasVol; C.n = n; C.from = P.t[0]; C.to = P.t[n - 1];
+    C.metric = cndMetric(P, g, n - 1); C.metrics = []; for (i = Math.max(0, n - 5); i < n; i++) C.metrics.push(cndMetric(P, g, i));
+    var mod = {}; C.mod = mod;
+    try { C.hist = cndHistory(g, det, n); } catch (e) { C.hist = { ok: false, why: String(e.message || e), stats: {} }; mod.hist = String(e.message || e); }
+    C.pats = [];
+    for (i = Math.max(12, n - 100); i < n; i++) det[i].forEach(function (d) {
+      var st = i >= n - 6 ? cndStrengthOf(g, P, M, d) : { s: null, vc: cndVolConf(g, i), lv: null }, p = CND_BY[d.pid];
+      C.pats.push({ pid: d.pid, name: p.name, bn: p.bn, nb: p.nb, dir: d.dir, type: p.type, i: i, s: d.s, t: P.t[i], strength: st.s, vc: st.vc, lv: st.lv, ctx: d.ctx, conf: i >= n - 6 ? cndConfirm(g, d, n) : null, hist: C.hist && C.hist.stats ? C.hist.stats[d.pid] || null : null, def: p.def });
+    });
+    C.last = C.pats.filter(function (q) { return q.i >= n - 3; }).sort(function (a, b) { return b.i - a.i || (b.strength || 0) - (a.strength || 0); });
+    try { C.seq = cndSeq(P, g, det, n); } catch (e) { C.seq = { ok: false, why: String(e.message || e) }; mod.seq = String(e.message || e); }
+    try { C.vol = cndVolume(P, g, n); } catch (e) { C.vol = { has: false, note: String(e.message || e) }; mod.vol = String(e.message || e); }
+    try { C.bo = cndBreakouts(P, g, M, n); } catch (e) { C.bo = []; mod.bo = String(e.message || e); }
+    C.rz = []; if (C.seq && C.seq.W) { C.seq.W.rzU.forEach(function (z) { C.rz.push({ p: z.p, dir: -1, n: z.idx.length, idx: z.idx }); }); C.seq.W.rzL.forEach(function (z) { C.rz.push({ p: z.p, dir: 1, n: z.idx.length, idx: z.idx }); }); }
+    cndScore(C, g, n); cndExplain(C, P, M, g, n);
+    C.ok = true; C.rv = g.rv; cndCache = {}; cndCache[ck] = C;
+  } catch (e) { C.ok = false; C.err = "ক্যান্ডেল-ইন্টেলিজেন্স মডিউল ব্যর্থ: " + String(e && e.message || e); }
+  return C;
+}
+/* সাইন-যুক্ত স্কোর (−১০০…+১০০): বুলিশ + / বেয়ারিশ −। প্রতিটা গ্রুপ আলাদা প্রমাণ; একই প্যাটার্ন দুবার গোনা হয় না */
+function cndScore(C, g, n) {
+  var best = { 1: 0, "-1": 0 }, bp = { 1: null, "-1": null };
+  C.pats.forEach(function (p) {
+    if (p.dir === 0 || p.strength == null || p.i < n - 3) return; var age = n - 1 - p.i, f = [1, 0.8, 0.6][age];
+    var m = p.strength * f; if (p.conf && p.conf.st === "failed") m *= 0.2; if (p.hist && p.hist.label === "ok") m = Math.min(100, m + 5); if (p.hist && p.hist.label === "insufficient") m *= 0.85;
+    if (m > best[p.dir]) { best[p.dir] = m; bp[p.dir] = p; }
+  });
+  var cs = Math.round(best[1] - best[-1] * 0.9); cs = cndClamp(cs, -100, 100);
+  var vs = 0, vsn = 0; if (C.vol && C.vol.has) { var k, a = 0; for (k = n - 3; k < n; k++) { var d = g.c[k] > g.o[k] ? 1 : g.c[k] < g.o[k] ? -1 : 0, rv = g.rv[k]; if (isFinite(rv)) { a += d * (cndClamp(rv, 0, 3) - 1); vsn++; } } vs = vsn ? cndClamp(Math.round(100 * (a / vsn) / 1.5), -100, 100) : 0; if (C.vol.div) vs = cndClamp(vs + C.vol.div.dir * 25, -100, 100); }
+  var bo = 0, bob = null; C.bo.forEach(function (o) { if (o.i < n - 3) return; var s = o.dir * o.strength * (o.st === "failed" || o.cls === "weakBreak" ? 0.6 : 1) * (o.st === "pending" ? 0.7 : 1); if (o.cls === "retest" || o.st === "unresolved") s *= 0.5; if (Math.abs(s) > Math.abs(bo)) { bo = s; bob = o; } });
+  C.sc = { candle: cs, seq: C.seq && C.seq.ok ? C.seq.signed : 0, vol: vs, bo: Math.round(cndClamp(bo, -100, 100)), bestBull: bp[1], bestBear: bp[-1], boBest: bob };
+  C.sc.has = { candle: !!(bp[1] || bp[-1]), seq: !!(C.seq && C.seq.ok), vol: !!(C.vol && C.vol.has), bo: !!bob };
+  var tot = 0.3 * cs + 0.25 * C.sc.seq + 0.2 * vs + 0.25 * C.sc.bo; C.sc.net = Math.round(tot); C.lean = Math.abs(tot) >= 12 ? (tot > 0 ? "BUY" : "SELL") : null;
+}
+/* ১১-দফা ব্যাখ্যা — প্রতিটাই এই চার্টের আসল সংখ্যা থেকে */
+function cndExplain(C, P, M, g, n) {
+  var m = C.metric, E = [], dn = m.dir > 0 ? "বুলিশ" : m.dir < 0 ? "বেয়ারিশ" : "ডোজি-সদৃশ (O=C)";
+  E.push("সর্বশেষ বন্ধ ক্যান্ডেল (" + cndTs(m.t) + "): " + dn + ", O " + cndFx(m.o) + " H " + cndFx(m.h) + " L " + cndFx(m.l) + " C " + cndFx(m.c) + "; রেঞ্জ " + m.atrSize.toFixed(2) + " ATR। আগের ৪টা: " + C.metrics.slice(0, -1).map(function (q) { return q.dir > 0 ? "▲" : q.dir < 0 ? "▼" : "•"; }).join(" ") + " (পুরোনো→নতুন)।");
+  var lp = C.last.filter(function (q) { return q.i === n - 1; });
+  E.push(lp.length ? "প্যাটার্ন (শেষ ক্যান্ডেলে): " + lp.slice(0, 3).map(function (q) { return q.bn + " (" + (q.dir > 0 ? "বুলিশ" : q.dir < 0 ? "বেয়ারিশ" : "নিরপেক্ষ") + ", শক্তি " + q.strength + ")"; }).join("; ") + "।" : "শেষ বন্ধ ক্যান্ডেলে কোনো শর্ত-পূরণকারী প্যাটার্ন নেই" + (C.last.length ? "; আগের ২ ক্যান্ডেলে: " + C.last.slice(0, 2).map(function (q) { return q.bn; }).join(", ") : "") + "।");
+  E.push(lp.length ? "কেন শনাক্ত: " + lp[0].def + (lp[0].ctx.d !== "flat" ? " — প্রসঙ্গ: আগের ৫ ক্যান্ডেলে " + (lp[0].ctx.d === "up" ? "ঊর্ধ্ব" : "নিম্ন") + "মুখী চলন (" + lp[0].ctx.net.toFixed(1) + " ATR)" : "") + (lp[0].lv ? "; কাছে S/R স্তর " + cndFx(lp[0].lv.p) : "") + "।" : "কোনো প্যাটার্ন শনাক্ত হয়নি, তাই 'কেন' প্রযোজ্য নয় — কিছু বানানো হয়নি।");
+  E.push("বডি: " + m.bodyAtr.toFixed(2) + " ATR, রেঞ্জের " + Math.round(m.bodyRange * 100) + "% (" + (m.bodyAtr >= 1.2 ? "বড়/সিদ্ধান্তমূলক" : m.bodyAtr >= 0.5 ? "মাঝারি" : "ছোট/দ্বিধা") + "); ক্লোজ রেঞ্জের " + Math.round(m.closePos * 100) + "% উচ্চতায়।");
+  E.push("উইক: উপরে " + (m.uwBody != null ? m.uwBody.toFixed(2) + "× বডি" : cndFx(m.uw)) + " (" + Math.round(m.uw / (m.range || 1) * 100) + "% রেঞ্জ), নিচে " + (m.lwBody != null ? m.lwBody.toFixed(2) + "× বডি" : cndFx(m.lw)) + " (" + Math.round(m.lw / (m.range || 1) * 100) + "%)। " + (m.flags.indexOf("upRej") >= 0 ? "উপরে বিক্রয়-রিজেকশন (OHLC-অনুমান)। " : "") + (m.flags.indexOf("loRej") >= 0 ? "নিচে ক্রয়-সাপোর্ট রিজেকশন (OHLC-অনুমান)। " : "") + (m.flags.length ? "পতাকা: " + m.flags.map(function (f) { return CND_FLAG_BN[f]; }).join(", ") + "।" : ""));
+  var V = C.vol; E.push(V && V.has ? "ভলিউম: বর্তমান " + cndFx(V.cur) + " বনাম আগের ২০ ক্যান্ডেলের গড় " + cndFx(V.avg) + " → RVOL " + V.rvol.toFixed(2) + (V.spike ? " (স্পাইক)" : V.rvol >= 1.3 ? " (নিশ্চিতকরণ-যোগ্য)" : V.rvol < 0.8 ? " (দুর্বল)" : " (স্বাভাবিক)") + (V.expand ? "; ভলিউম সম্প্রসারণ" : V.contract ? "; ভলিউম সংকোচন" : "") + (V.div ? "। ডাইভারজেন্স: " + V.div.t : "") + "। (ক্যান্ডেল-ভলিউম; Bid/Ask ডেল্টা বা CVD নয়)" : "ভলিউম: " + ((V && V.note) || "নেই") + "।");
+  var S = C.seq; E.push(S && S.ok ? ["30", "50", "75", "100"].filter(function (w) { return S.wins[w]; }).map(function (w) { var W = S.wins[w]; return w + "-ক্যান্ডেল: " + W.bull + "▲/" + W.bear + "▼, নেট " + W.netAtr.toFixed(1) + " ATR, বডি " + (W.bodyTrend === "expand" ? "বাড়ছে" : W.bodyTrend === "contract" ? "কমছে" : "স্থির") + ", রেঞ্জ " + (W.volState === "compress" ? "সংকুচিত" : W.volState === "expand" ? "প্রসারিত" : "স্বাভাবিক") + (W.cons ? ", কনসলিডেশন" : "") + (W.exhaust ? ", ট্রেন্ড-এক্সহশন" : ""); }).join(" | ") + " ⇒ সারসংক্ষেপ: " + ({ continuation: "ট্রেন্ড-কন্টিনিউয়েশন", reversal: "রিভার্সালের সম্ভাবনা (এক্সহশন)", failedMom: "ব্যর্থ মোমেন্টাম", consolidation: "কনসলিডেশন/রেঞ্জ", prep: "ব্রেকআউট-প্রস্তুতি (সংকোচন)", mixed: "মিশ্র/অস্পষ্ট" }[S.kind]) : "সিকোয়েন্স: " + ((S && S.why) || "নেই"));
+  var bo = C.bo.filter(function (o) { return o.i >= n - 3; }).slice(0, 3);
+  E.push(bo.length ? "ব্রেকআউট/ফলস-ব্রেক: " + bo.map(function (o) { return cndBoName(o) + " @" + cndFx(o.level) + " [" + CND_ST_BN[o.st] + "]"; }).join("; ") + "।" : "গত ৩ বন্ধ ক্যান্ডেলে কোনো ব্রেকআউট/ফলস-ব্রেকআউট নেই।");
+  var sc = C.sc, lean = C.lean, pro = [], con = [];
+  [["ক্যান্ডেল-প্যাটার্ন", sc.candle, sc.has.candle], ["সিকোয়েন্স", sc.seq, sc.has.seq], ["ভলিউম", sc.vol, sc.has.vol], ["ব্রেকআউট", sc.bo, sc.has.bo]].forEach(function (a) { if (!a[2] || Math.abs(a[1]) < 15) return; var sd = a[1] > 0 ? "BUY" : "SELL"; (lean && sd === lean ? pro : con).push(a[0] + " " + sd + " (" + a[1] + ")"); });
+  C.pro = pro; C.con = con;
+  E.push(lean ? "সমর্থন (" + lean + "): " + (pro.join("; ") || "নেই") + "।" : "ক্যান্ডেল-ইঞ্জিন কোনো পরিষ্কার দিক দেয়নি (নেট স্কোর " + sc.net + ") — NO TRADE-এর পক্ষে।");
+  E.push("বিপক্ষে/বিরোধী: " + (con.join("; ") || "ক্যান্ডেল-গ্রুপগুলোর মধ্যে বিরোধ নেই") + (C.bo.some(function (o) { return o.st === "failed" && o.i >= n - 6; }) ? "; সাম্প্রতিক ব্যর্থ ব্রেকআউট" : "") + "।");
+  var inv = lean === "BUY" ? "শেষ ক্যান্ডেলের/প্যাটার্নের লো " + cndFx(Math.min.apply(null, [m.l].concat(C.last.filter(function (q) { return q.dir > 0; }).map(function (q) { var mm = Infinity, k; for (k = q.s; k <= q.i; k++) mm = Math.min(mm, g.l[k]); return mm; })))) + "-এর নিচে ক্লোজ হলে বাতিল" : lean === "SELL" ? "শেষ ক্যান্ডেলের/প্যাটার্নের হাই " + cndFx(Math.max.apply(null, [m.h].concat(C.last.filter(function (q) { return q.dir < 0; }).map(function (q) { var mm = -Infinity, k; for (k = q.s; k <= q.i; k++) mm = Math.max(mm, g.h[k]); return mm; })))) + "-এর উপরে ক্লোজ হলে বাতিল" : "দিক তৈরি হলে বাতিলের স্তর দেখানো হবে";
+  E.push("বাতিলের শর্ত: " + inv + (V && V.has ? "; ভলিউম-নিশ্চিতকরণ ছাড়া ব্রেক হলে দুর্বল" : "") + "; পরের ক্যান্ডেল বিপরীত দিকে নিশ্চিত হলে বিশ্লেষণ ব্যর্থ।");
+  C.expl = E;
+}
+
+/* ================= CND — চার্ট আঁকা, হোভার, কার্ড, সিগন্যাল-গ্রুপ ================= */
+var cndTf = {};
+function cndTfStore(L) {
+  try {
+    var C = L.M && L.M.cnd; if (!C || !C.ok || !C.hist || !C.hist.ok) return;
+    var o = {}; Object.keys(C.hist.stats).forEach(function (p) { var a = C.hist.stats[p].all; o[p] = { n: a.n, wr: a.wr, lab: C.hist.stats[p].label }; });
+    cndTf[L.base + "|" + L.src + "|" + L.key] = o;
+  } catch (e) {}
+}
+var CND_SHORT = { volBreak: "VolBO", weakBreak: "WkBO", "break": "BO", failed: "FailBO", falseBO: "FalseBO", sweep: "Sweep", retest: "RT", retestRej: "RT✓" };
+function cndShortName(nm) { return nm.length > 15 ? nm.slice(0, 14) + "…" : nm; }
+function cndDraw(C, x) {
+  var g = x.g, s = x.s, e = x.e, X = x.X, Y = x.Y, A = AI.layers, n = x.n, P = x.P, i, k;
+  var atr = C.metric.atr;
+  if (A.rz) C.rz.forEach(function (z) {
+    if (z.idx[z.idx.length - 1] < s) return; var c = z.dir > 0 ? x.cBuy : x.cSell, x0 = X(Math.max(z.idx[0], s));
+    x.fr(x0, Y(z.p + 0.15 * atr), x.plotW, Y(z.p - 0.15 * atr), c, 0.14); x.pill("Rej×" + z.n, x.plotW - 4, Y(z.p), c, "#fff", "r");
+  });
+  if (A.sq && C.seq && C.seq.ok && C.seq.W) {
+    var W = C.seq.W, a0 = Math.max(s, n - W.w);
+    if (n - 1 >= s) { x.hline(W.hh, X(a0), X(n - 1), x.cMut, [2, 4], 1); x.hline(W.ll, X(a0), X(n - 1), x.cMut, [2, 4], 1);
+      x.pill("সিকোয়েন্স " + W.w + ": " + ({ continuation: "কন্টিনিউয়েশন", reversal: "রিভার্সাল?", failedMom: "ব্যর্থ মোমেন্টাম", consolidation: "কনসলিডেশন", prep: "ব্রেক-প্রস্তুতি", mixed: "মিশ্র" }[C.seq.kind]), X(a0), Y(W.hh) - 10, x.cMut, "#fff", "l"); }
+  }
+  if (A.cb) {
+    var idx = 0; C.bo.filter(function (o) { return o.i >= s && o.i < e && o.i >= n - 8; }).slice(0, 4).forEach(function (o) {
+      var c = o.dir > 0 ? x.cBuy : o.dir < 0 ? x.cSell : x.cMut; x.hline(o.level, X(o.i), x.plotW, c, [5, 3], 1);
+      x.pill(CND_SHORT[o.cls] + (o.st === "confirmed" ? "✓" : o.st === "failed" ? "✗" : "?"), X(o.i), Y(o.level) + (o.dir > 0 ? -10 : 10) + idx * 0, c, "#fff", "c"); idx++;
+    });
+  }
+  if (A.vl && C.rv) {
+    var cnt = 0; for (i = n - 1; i >= Math.max(s, n - 60) && cnt < 6; i--) { var r = C.rv[i]; if (i < e && isFinite(r) && r >= 2) { cnt++; g.fillStyle = x.cMut; g.textAlign = "center"; g.fillText("V" + r.toFixed(1), X(i), Y(P.l[i]) + 22); } }
+  }
+  if (A.hp && C.hist && C.hist.ok) Object.keys(C.hist.stats).forEach(function (pid) {
+    C.hist.stats[pid].samples.forEach(function (sm) { if (sm.dir === 0 || sm.i < s || sm.i >= e) return; g.fillStyle = sm.win ? x.cBuy : x.cSell; g.beginPath(); g.arc(X(sm.i), Y(P.h[sm.i]) - 5, 2.2, 0, 6.3); g.fill(); });
+  });
+  if (A.cp) {
+    var by = {}, list = C.pats.filter(function (p) { return p.i >= s && p.i < e && p.i >= n - 6 && p.strength != null; }).sort(function (a, b) { return b.strength - a.strength; }), shown = 0;
+    list.forEach(function (p) {
+      if (by[p.i] || shown >= 4) return; by[p.i] = 1; shown++;
+      var c = p.dir > 0 ? x.cBuy : p.dir < 0 ? x.cSell : x.cHold, up = p.dir >= 0, yy = up ? Y(P.l[p.i]) + 24 + (shown % 2) * 13 : Y(P.h[p.i]) - 24 - (shown % 2) * 13;
+      if (p.nb > 1) { g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); g.moveTo(X(Math.max(p.s, s)) - 3, up ? Y(P.l[p.i]) + 6 : Y(P.h[p.i]) - 6); g.lineTo(X(p.i) + 3, up ? Y(P.l[p.i]) + 6 : Y(P.h[p.i]) - 6); g.stroke(); g.lineWidth = 1; }
+      x.pill((p.dir > 0 ? "▲ " : p.dir < 0 ? "▼ " : "◆ ") + cndShortName(p.name) + " " + p.strength, X(p.i), yy, c, "#fff", "c");
+    });
+  }
+}
+function cndHoverText(L, k) {
+  var C = L.M && L.M.cnd; if (!C || !C.ok) return "";
+  var ps = C.pats.filter(function (p) { return p.i === k; }); if (!ps.length) return "";
+  return " || ক্যান্ডেল-প্যাটার্ন: " + ps.slice(0, 2).map(function (p) {
+    var vc = p.vc ? ({ confirmed: "ভলিউম-নিশ্চিত", weak: "ভলিউম দুর্বল", neutral: "ভলিউম স্বাভাবিক", na: "ভলিউম নেই" }[p.vc.st]) : "";
+    return p.bn + " [" + (p.dir > 0 ? "বুলিশ" : p.dir < 0 ? "বেয়ারিশ" : "নিরপেক্ষ") + "] " + cndTs(p.t) + (p.strength != null ? " শক্তি " + p.strength : "") + (vc ? " · " + vc : "") + (p.conf ? " · " + CND_ST_BN[p.conf.st] : "") +
+      (p.hist ? " · ইতিহাস n=" + p.hist.all.n + (p.hist.all.n >= 30 && p.dir !== 0 ? " জয় " + Math.round(p.hist.all.wr * 100) + "%" : " (নমুনা অপর্যাপ্ত)") : "") + " — " + p.def;
+  }).join(" | ");
+}
+/* সিগন্যাল ইন্টিগ্রেশন: ৬টা স্বাধীন প্রমাণ-গ্রুপ (একই তথ্য দুবার গোনা হয় না) */
+function cndGroups(L, side, sg, hs) {
+  var C = L.M.cnd, sc = C.sc, G = [], tech = L.S && L.S.decision, cb = L.M.intel && L.M.intel.bias;
+  G.push({ k: "ai", n: "AI পূর্বাভাস", ok: true });
+  G.push({ k: "ind", n: "ইন্ডিকেটর+স্ট্রাকচার", ok: (tech === side) && L.M.trend * sg > 0, opp: tech && tech !== "HOLD" && tech !== side });
+  G.push({ k: "chart", n: "চার্ট কাঠামো", ok: !!(cb && cb.verdict === side), opp: !!(cb && cb.verdict !== "NO TRADE" && cb.verdict !== side) });
+  G.push({ k: "cand", n: "ক্যান্ডেল-প্যাটার্ন", ok: sc.candle * sg >= 20, opp: sc.candle * sg <= -20 });
+  G.push({ k: "seq", n: "সিকোয়েন্স", ok: sc.seq * sg >= 20, opp: sc.seq * sg <= -20 });
+  G.push({ k: "volbo", n: "ভলিউম/ব্রেকআউট", ok: (sc.vol * sg >= 20 && C.hasVol) || sc.bo * sg >= 25, opp: (sc.vol * sg <= -20 && C.hasVol) || sc.bo * sg <= -25 });
+  G.push({ k: "htf", n: "উচ্চ টাইমফ্রেম", ok: !!(hs && hs.ok && ((hs.trend === "up" && sg > 0) || (hs.trend === "down" && sg < 0))), opp: !!(hs && hs.ok && ((hs.trend === "up" && sg < 0) || (hs.trend === "down" && sg > 0))) });
+  return G;
+}
+function cndQuality(C, G, sg, conflicts) {
+  var agree = G.filter(function (q) { return q.ok; }).length, al = [], sc = C.sc;
+  [["candle", sc.has.candle], ["seq", sc.has.seq], ["vol", sc.has.vol], ["bo", sc.has.bo]].forEach(function (a) { if (a[1] && sc[a[0]] * sg > 0) al.push(Math.abs(sc[a[0]])); });
+  var mag = al.length ? al.reduce(function (a, b) { return a + b; }, 0) / al.length : 0;
+  var pr = (sg > 0 ? C.sc.bestBull : C.sc.bestBear), proven = !!(pr && pr.hist && pr.hist.label === "ok"), vconf = !!(C.vol && C.vol.has && C.vol.rvol >= 1.3);
+  var q = 35 * agree / G.length + 25 * mag / 100 + (proven ? 15 : 0) + (vconf ? 10 : 0) + 15 * (1 - Math.min(1, conflicts / 3));
+  return { q: Math.round(cndClamp(q, 0, 100)), agree: agree, total: G.length, proven: proven, vconf: vconf, mag: Math.round(mag) };
+}
+/* ---------- কার্ড ---------- */
+var CND_LABEL = { live: "LIVE MARKET DATA", hist: "HISTORICAL ANALYSIS", bt: "BACKTEST RESULT", paper: "PAPER TRADING RESULT" };
+function cndBadge(k) { var b = el("span", "chip on", CND_LABEL[k]); b.style.cssText = "font-size:10px;padding:2px 6px;margin-right:4px;display:inline-block"; return b; }
+function cndSgn(v) { return (v > 0 ? "+" : "") + v; }
+function renderCnd() {
+  var box = $("cndBody"), card = $("cndCard"); if (!box || !card) return; clearEl(box);
+  var L = last; if (!L || !L.M) { return; }
+  var C = L.M.cnd;
+  if (!C || !C.ok) { box.appendChild(el("p", "warn", "🚫 ক্যান্ডেল-ইন্টেলিজেন্স মডিউল চালু হয়নি: " + ((C && C.err) || "ডেটা নেই") + " — এই কারণে এই মডিউল থেকে কোনো সিগন্যাল দেওয়া হচ্ছে না (কোনো বানানো ফল নয়)।")); return; }
+  var U = L.U || {}, m = C.metric, sp = splitSym(L.base);
+  var hd = el("div", "small", ""); hd.appendChild(cndBadge("live")); hd.appendChild(document.createTextNode(" উৎস: " + L.src + " · " + sp.coin + "/" + sp.quote + " · " + TFS[L.key].label + " · শেষ বন্ধ ক্যান্ডেল " + cndTs(C.to) + " · বিশ্লেষিত " + C.n + " ক্যান্ডেল (" + cndTs(C.from) + " থেকে) · সর্বশেষ ফেচ " + cndTs(L.fetchedAt) + " · শুধু বন্ধ ক্যান্ডেল, চলমানটা বাদ")); box.appendChild(hd);
+  var mf = Object.keys(C.mod || {}); if (mf.length) box.appendChild(el("p", "warn", "⚠️ ব্যর্থ উপ-মডিউল: " + mf.map(function (k) { return k + " (" + C.mod[k] + ")"; }).join("; ") + " — এগুলোর বদলে কোনো নকল ফল বসানো হয়নি।"));
+  if (!C.hasVol) box.appendChild(el("p", "warn", "⚠️ এই ডেটায় ভলিউম নেই/বেশির ভাগ ০ — ভলিউম-নির্ভর প্যাটার্ন (ক্লাইম্যাক্স), RVOL ও ভলিউম-নিশ্চিতকরণ বন্ধ।"));
+  // স্কোর
+  var sc = C.sc, cu = U.cnd, dl = el("dl", "kv");
+  function sv(v, has) { return has ? cndSgn(v) + " (" + (v > 0 ? "বুলিশ" : v < 0 ? "বেয়ারিশ" : "নিরপেক্ষ") + ")" : "ডেটা/প্রমাণ নেই"; }
+  kvRow(dl, "Candle Pattern Score", sv(sc.candle, sc.has.candle)); kvRow(dl, "Sequence Analysis Score", sv(sc.seq, sc.has.seq)); kvRow(dl, "Volume Confirmation Score", C.hasVol ? sv(sc.vol, sc.has.vol) : "ভলিউম নেই");
+  kvRow(dl, "Breakout Confirmation Score", sv(sc.bo, sc.has.bo)); kvRow(dl, "ক্যান্ডেল-ইঞ্জিনের নেট", cndSgn(sc.net) + (C.lean ? " → " + C.lean + " পক্ষে" : " → দিক নেই"));
+  if (cu) {
+    kvRow(dl, "Trend Agreement", cu.agree + "/" + cu.total + " গ্রুপ একমত: " + cu.groups.filter(function (q) { return q.ok; }).map(function (q) { return q.n; }).join(", "));
+    kvRow(dl, "Conflicting Evidence", cu.groups.filter(function (q) { return q.opp; }).map(function (q) { return q.n; }).join(", ") || "কোনো গ্রুপ বিপরীত নয়");
+    kvRow(dl, "Signal Quality Score", cu.q + "/১০০ (সূত্র: ৩৫×একমত-গ্রুপ/৬ + ২৫×গড় মান + ১৫ প্রমাণিত-প্যাটার্ন + ১০ ভলিউম-নিশ্চিত + ১৫×(১−বিরোধ/৩))");
+  }
+  kvRow(dl, "চূড়ান্ত সিদ্ধান্ত", U.decision || "–");
+  var pl = U.plan; if (U.decision && U.decision !== "NO TRADE" && pl) { kvRow(dl, "Entry / Stop Loss", fmt(pl.entry) + " / " + fmt(pl.sl)); kvRow(dl, "Take Profit (TP1/TP2/TP3)", pl.tp.map(fmt).join(" / ")); kvRow(dl, "Risk-to-Reward", pl.rr.map(function (r) { return "1:" + r; }).join(", ")); }
+  else kvRow(dl, "Entry / SL / TP / RR", "NO TRADE — ট্রেড-প্ল্যান নেই");
+  box.appendChild(dl);
+  // শেষ ক্যান্ডেলের মেট্রিক্স
+  var d1 = document.createElement("details"), s1 = document.createElement("summary"); s1.textContent = "শেষ বন্ধ ক্যান্ডেলের মেট্রিক্স (" + cndTs(m.t) + ")"; d1.appendChild(s1);
+  var k1 = el("dl", "kv"); kvRow(k1, "O / H / L / C", [m.o, m.h, m.l, m.c].map(cndFx).join(" / "));
+  kvRow(k1, "বডি / উপরের উইক / নিচের উইক / রেঞ্জ", [m.body, m.uw, m.lw, m.range].map(cndFx).join(" / "));
+  kvRow(k1, "বডি÷রেঞ্জ · উপরের উইক÷বডি · নিচের উইক÷বডি", Math.round(m.bodyRange * 100) + "% · " + (m.uwBody != null ? m.uwBody.toFixed(2) : "–") + " · " + (m.lwBody != null ? m.lwBody.toFixed(2) : "–"));
+  kvRow(k1, "ক্লোজের অবস্থান (০=লো, ১০০=হাই)", Math.round(m.closePos * 100) + "%"); kvRow(k1, "বুলিশ/বেয়ারিশ শক্তি (বডি÷ATR, ১.৫ ATR=১০০)", (m.dir > 0 ? "বুলিশ " : m.dir < 0 ? "বেয়ারিশ " : "নিরপেক্ষ ") + m.strength);
+  kvRow(k1, "আপেক্ষিক আকার (রেঞ্জ ÷ আগের ২০-এর গড়) · ATR-নর্মালাইজড রেঞ্জ", (isFinite(m.relSize) ? m.relSize.toFixed(2) + "×" : "–") + " · " + m.atrSize.toFixed(2) + " ATR");
+  kvRow(k1, "পতাকা (OHLC-ভিত্তিক অনুমান, আসল অর্ডার-ফ্লো নয়)", m.flags.length ? m.flags.map(function (f) { return CND_FLAG_BN[f]; }).join(", ") : "কোনো বিশেষ পতাকা নেই");
+  d1.appendChild(k1); box.appendChild(d1);
+  // প্যাটার্ন
+  box.appendChild(el("h3", "", "শনাক্ত প্যাটার্ন (শেষ ৩ বন্ধ ক্যান্ডেল) · " + C.nPat + "-প্যাটার্ন লাইব্রেরি"));
+  if (!C.last.length) box.appendChild(el("p", "small", "শেষ ৩ ক্যান্ডেলে কোনো প্যাটার্নের গাণিতিক শর্ত পূরণ হয়নি — তাই কিছু দেখানো হচ্ছে না।"));
+  C.last.slice(0, 6).forEach(function (p) {
+    var d = document.createElement("details"), sm = document.createElement("summary");
+    sm.textContent = (p.dir > 0 ? "🟢 " : p.dir < 0 ? "🔴 " : "⚪ ") + p.bn + " (" + p.name + ") · " + (p.dir > 0 ? "বুলিশ" : p.dir < 0 ? "বেয়ারিশ" : "নিরপেক্ষ") + " · " + ({ rev: "রিভার্সাল", cont: "কন্টিনিউয়েশন", neu: "নিরপেক্ষ/সংকোচন" }[p.type]) + " · শক্তি " + p.strength; d.appendChild(sm);
+    var kv = el("dl", "kv"); kvRow(kv, "শনাক্তের ক্যান্ডেল", cndTs(p.t) + " (" + p.nb + " ক্যান্ডেলের প্যাটার্ন)");
+    kvRow(kv, "ভলিউম নিশ্চিতকরণ", p.vc.st === "na" ? "ভলিউম ডেটা নেই" : p.vc.st === "confirmed" ? "হ্যাঁ — RVOL " + p.vc.rv.toFixed(2) + " ≥ ১.৩" : p.vc.st === "weak" ? "না — RVOL " + p.vc.rv.toFixed(2) + " < ০.৮" : "নিরপেক্ষ — RVOL " + p.vc.rv.toFixed(2));
+    kvRow(kv, "নিশ্চিতকরণ অবস্থা", p.conf.t); kvRow(kv, "প্রসঙ্গ", p.ctx.d === "up" ? "আগে আপট্রেন্ড (" + p.ctx.net.toFixed(1) + " ATR)" : p.ctx.d === "down" ? "আগে ডাউনট্রেন্ড (" + p.ctx.net.toFixed(1) + " ATR)" : "আগে স্পষ্ট ট্রেন্ড নেই");
+    kvRow(kv, "S/R স্তরের কাছে?", p.lv ? "হ্যাঁ — " + cndFx(p.lv.p) : "না (০.৫ ATR-এর মধ্যে কোনো স্তর নেই)");
+    var h = p.hist; kvRow(kv, "ঐতিহাসিক পারফরম্যান্স (HISTORICAL ANALYSIS, লাইভ পূর্বাভাস নয়)", !h ? "এই ডেটায় এই প্যাটার্ন যথেষ্ট আসেনি (কোনো নমুনা নেই)" : cndHistLine(h, p));
+    if (h && p.dir !== 0) { kvRow(kv, "রেজিম অনুযায়ী (আপ/ডাউন/রেঞ্জ)", ["up", "down", "range"].map(function (r) { var a = h.reg[r]; return { up: "আপ", down: "ডাউন", range: "রেঞ্জ" }[r] + " n=" + a.n + (a.n >= 10 ? " " + Math.round(a.wr * 100) + "%" : " (কম)"); }).join(" · "));
+      var tfs = MTF_KEYS.map(function (k) { var o = cndTf[L.base + "|" + L.src + "|" + k], a = o && o[p.pid]; return a ? k + " n=" + a.n + (a.n >= 30 ? " " + Math.round(a.wr * 100) + "%" : " (কম)") : null; }).filter(Boolean); kvRow(kv, "টাইমফ্রেম অনুযায়ী (যেসব TF লোড হয়েছে)", tfs.join(" · ") || "অন্য TF-এর ডেটা এখনো লোড হয়নি"); }
+    kvRow(kv, "গাণিতিক সংজ্ঞা (কেন শনাক্ত)", p.def); d.appendChild(kv); box.appendChild(d);
+  });
+  // সিকোয়েন্স
+  var S = C.seq; box.appendChild(el("h3", "", "৩০/৫০/৭৫/১০০ ক্যান্ডেল সিকোয়েন্স"));
+  if (S && S.ok) {
+    var tb = document.createElement("table"); tb.className = "mtf"; var wrap = el("div", ""); wrap.style.overflowX = "auto";
+    var hr = document.createElement("tr"); ["উইন্ডো", "▲/▼", "নেট ATR", "সর্বোচ্চ ধারা ▲/▼", "বডি", "মোমেন্টাম", "রেঞ্জ", "এক্সহশন"].forEach(function (t) { hr.appendChild(el("th", "", t)); }); tb.appendChild(hr);
+    [30, 50, 75, 100].forEach(function (w) { var W = S.wins[w]; if (!W) return; var r = document.createElement("tr"); [w, W.bull + "/" + W.bear, W.netAtr.toFixed(1), W.runBull + "/" + W.runBear, ({ expand: "বাড়ছে", contract: "কমছে", flat: "স্থির" })[W.bodyTrend], ({ acc: "ত্বরণ", dec: "মন্দা", flat: "স্থির" })[W.accel], ({ compress: "সংকোচন", expand: "প্রসারণ", normal: "স্বাভাবিক" })[W.volState], W.exhaust ? "হ্যাঁ" : "না"].forEach(function (t) { r.appendChild(el("td", "", String(t))); }); tb.appendChild(r); });
+    wrap.appendChild(tb); box.appendChild(wrap);
+    var W3 = S.W; box.appendChild(el("p", "small", "সারসংক্ষেপ: " + ({ continuation: "ট্রেন্ড-কন্টিনিউয়েশন", reversal: "ট্রেন্ড-এক্সহশন, রিভার্সালের সম্ভাবনা", failedMom: "ব্যর্থ মোমেন্টাম", consolidation: "কনসলিডেশন/রেঞ্জ", prep: "ব্রেকআউট-প্রস্তুতি (রেঞ্জ সংকুচিত, দাম প্রান্তে)", mixed: "মিশ্র/অস্পষ্ট" }[S.kind]) + " · সিকোয়েন্স-স্কোর " + cndSgn(S.signed) + " · ATR পরিবর্তন (২০ ক্যান্ডেল আগের তুলনায়) ×" + W3.atrCh.toFixed(2) + " · উইক-চাপ (নিচে−উপরে): " + W3.wickF.toFixed(2) + " → " + W3.wickL.toFixed(2) + (W3.failed ? " · ব্যর্থ মোমেন্টাম ক্যান্ডেল " + cndTs(P0t(L, W3.failed.i)) : "") + (W3.rep.length ? " · বারবার আসা প্যাটার্ন: " + W3.rep.map(function (r) { return CND_BY[r.pid].bn + "×" + r.n; }).join(", ") : "") + (W3.rzU.length || W3.rzL.length ? " · রিজেকশন জোন: " + W3.rzU.map(function (z) { return "প্রতিরোধ " + cndFx(z.p) + " (" + z.idx.length + "বার)"; }).concat(W3.rzL.map(function (z) { return "সাপোর্ট " + cndFx(z.p) + " (" + z.idx.length + "বার)"; })).join(", ") : "")));
+  } else box.appendChild(el("p", "warn", "সিকোয়েন্স বিশ্লেষণ হয়নি: " + ((S && S.why) || "অজানা কারণ")));
+  // ভলিউম
+  var V = C.vol; box.appendChild(el("h3", "", "ভলিউম / RVOL (ক্যান্ডেল-ভলিউম, Bid/Ask ডেল্টা বা CVD নয়)"));
+  if (V && V.has) { var vk = el("dl", "kv"); kvRow(vk, "বর্তমান ভলিউম (শেষ বন্ধ ক্যান্ডেল)", cndFx(V.cur)); kvRow(vk, "গড় ভলিউম — আগের ২০ ক্যান্ডেল (" + cndTs(V.from) + " – " + cndTs(V.to) + ")", cndFx(V.avg)); kvRow(vk, "RVOL = বর্তমান ÷ গড়", V.rvol.toFixed(2) + (V.spike ? " — স্পাইক (≥২)" : ""));
+    kvRow(vk, "ভলিউম প্রবণতা (শেষ ৫ গড় ÷ তার আগের ২০ গড়)", (V.avgPrev > 0 ? (V.avg5 / V.avgPrev).toFixed(2) + "× — " : "") + (V.expand ? "সম্প্রসারণ" : V.contract ? "সংকোচন" : "স্বাভাবিক")); kvRow(vk, "প্রাইস/ভলিউম ডাইভারজেন্স", V.div ? V.div.t : "নেই"); box.appendChild(vk); }
+  else box.appendChild(el("p", "small", (V && V.note) || "ভলিউম ডেটা নেই"));
+  // ব্রেকআউট
+  box.appendChild(el("h3", "", "ব্রেকআউট / রিটেস্ট / ফলস ব্রেকআউট (শেষ ৬ ক্যান্ডেল)"));
+  if (!C.bo.length) box.appendChild(el("p", "small", "কোনো S/R বা রেঞ্জ-প্রান্তে ব্রেকআউট/সুইপ শনাক্ত হয়নি।"));
+  C.bo.slice(0, 6).forEach(function (o) { box.appendChild(el("p", "small", (o.dir > 0 ? "🟢 " : "🔴 ") + cndBoName(o) + " @ " + cndFx(o.level) + " · " + cndTs(o.t) + " · শক্তি " + o.strength + " · " + CND_ST_BN[o.st] + " · " + o.why)); });
+  // ব্যাখ্যা
+  box.appendChild(el("h3", "", "ব্যাখ্যা (১১ দফা, এই চার্টের আসল সংখ্যা থেকে)"));
+  var ol = document.createElement("ol"); ol.className = "rs"; C.expl.forEach(function (t) { ol.appendChild(el("li", "", t)); }); box.appendChild(ol);
+  // ঐতিহাসিক টেবিল
+  var Hh = C.hist; box.appendChild(el("h3", "", ""));
+  var hh3 = box.lastChild; hh3.appendChild(cndBadge("hist")); hh3.appendChild(cndBadge("bt")); hh3.appendChild(document.createTextNode(" প্যাটার্নের ঐতিহাসিক পারফরম্যান্স"));
+  if (Hh && Hh.ok) {
+    box.appendChild(el("p", "small", "পদ্ধতি: সংকেত = প্যাটার্ন-ক্যান্ডেলের ক্লোজ; ফল = পরের " + Hh.H + " ক্যান্ডেলের ক্লোজ ও MFE/MAE (শুধু সংকেতের পরের ডেটা); একই প্যাটার্নে ৩-ক্যান্ডেল কুলডাউন (ওভারল্যাপ নমুনা নেই); কালানুক্রমিক ভাগ: ট্রেন ৫০% (ক্যান্ডেল ১২–" + Hh.split.t1 + ") / ভ্যালিডেশন ২০% (–" + Hh.split.t2 + ") / আনটাচড OOS ৩০% (–" + Hh.split.hi + "); জয় = দিক মেলা (ফি ধরা হয়নি; 'নেট' কলামে ফি " + (Hh.cost * 100).toFixed(2) + "% বাদ); অনিশ্চয়তা = উইলসন ৯৫% CI; 'প্রমাণিত' = n≥৩০ ∧ CI-নিম্নসীমা>৫০% ∧ OOS n≥১০ ∧ OOS জয়≥৫০%। এটি অতীতের পরিসংখ্যান, ভবিষ্যৎ-নিশ্চয়তা নয়।"));
+    var ks = Object.keys(Hh.stats).filter(function (k) { return Hh.stats[k].label !== "neutral"; }).sort(function (a, b) { return Hh.stats[b].all.n - Hh.stats[a].all.n; }).slice(0, 12);
+    var t2 = document.createElement("table"); t2.className = "mtf"; var w2 = el("div", ""); w2.style.overflowX = "auto"; var r0 = document.createElement("tr"); ["প্যাটার্ন", "n", "জয়%", "CI ৯৫%", "গড় রিটার্ন (নেট)", "OOS n/জয়%", "অবস্থা"].forEach(function (t) { r0.appendChild(el("th", "", t)); }); t2.appendChild(r0);
+    ks.forEach(function (k) { var s = Hh.stats[k], a = s.all, r = document.createElement("tr"); [CND_BY[k].bn, a.n, Math.round(a.wr * 100), Math.round(a.lo * 100) + "–" + Math.round(a.hi * 100), (a.ret * 100).toFixed(2) + "% (" + (a.net * 100).toFixed(2) + "%)", s.oos.n + "/" + (s.oos.n ? Math.round(s.oos.wr * 100) : "–"), ({ ok: "প্রমাণিত (OOS টিকেছে)", unproven: "প্রমাণিত নয়", insufficient: "নমুনা অপর্যাপ্ত" })[s.label]].forEach(function (t) { r.appendChild(el("td", "", String(t))); }); t2.appendChild(r); });
+    w2.appendChild(t2); box.appendChild(w2);
+    var okN = Object.keys(Hh.stats).filter(function (k) { return Hh.stats[k].label === "ok"; }).length; box.appendChild(el("p", "small", "এই ডেটায় " + Object.keys(Hh.stats).length + "টা প্যাটার্ন অন্তত একবার এসেছে; 'প্রমাণিত' মাত্র " + okN + "টা। অনেক প্যাটার্নে নমুনা কম, তাই উচ্চ-সঠিকতার দাবি করা হচ্ছে না।"));
+  } else box.appendChild(el("p", "small", "ঐতিহাসিক পরিসংখ্যান হয়নি: " + ((Hh && Hh.why) || "অজানা")));
+  // লাইব্রেরি
+  var dd = document.createElement("details"), ss = document.createElement("summary"); ss.textContent = "সব " + C.nPat + " প্যাটার্নের গাণিতিক সংজ্ঞা (খুলুন)"; dd.appendChild(ss); var loaded = false;
+  dd.addEventListener("toggle", function () { if (!dd.open || loaded) return; loaded = true; var ul = document.createElement("ul"); ul.className = "rs"; CND_PATS.forEach(function (p) { ul.appendChild(el("li", "", p.bn + " — " + (p.dir === 0 ? "নিরপেক্ষ" : p.dir > 0 ? "বুলিশ" : "বেয়ারিশ") + " (" + p.nb + " ক্যান্ডেল): " + p.def)); }); dd.appendChild(ul); });
+  box.appendChild(dd);
+  box.appendChild(el("p", "small", "🔒 এই সাইট শুধু সিগন্যাল ও পেপার-ট্রেডিং। LIVE EXCHANGE ORDER কখনো পাঠানো হয় না। ব্যাকটেস্ট/পেপার ফলকে আসল ট্রেড বলা হয় না। কোনো ML-ট্রেনিং দাবি করা হচ্ছে না — প্যাটার্ন গাণিতিক নিয়মে, পরিসংখ্যান গণনায়।"));
+}
+function P0t(L, i) { return L.M && L.M.cnd && L.P ? L.P.t[i] : 0; }
+function cndHistLine(h, p) {
+  var a = h.all, lab = { ok: "প্রমাণিত (OOS টিকেছে)", unproven: "প্রমাণিত নয়", insufficient: "নমুনা অপর্যাপ্ত — উচ্চ সঠিকতার দাবি করা হচ্ছে না", neutral: "নিরপেক্ষ প্যাটার্ন" }[h.label];
+  if (p.dir === 0) return "n=" + a.n + "; ৩ ক্যান্ডেল পরে ঊর্ধ্ব " + a.up + " / নিম্ন " + a.down + " (দিকহীন প্যাটার্ন, জয়-হার প্রযোজ্য নয়)";
+  return "n=" + a.n + " (ট্রেন " + h.train.n + "/ভ্যাল " + h.val.n + "/OOS " + h.oos.n + "); জয় " + a.wins + ", ব্যর্থ " + a.fails + " → " + Math.round(a.wr * 100) + "% (CI " + Math.round(a.lo * 100) + "–" + Math.round(a.hi * 100) + "%); ঊর্ধ্ব/নিম্ন ফল " + a.up + "/" + a.down + "; গড় অনুকূল " + (a.fav * 100).toFixed(2) + "%, প্রতিকূল " + (a.adv * 100).toFixed(2) + "%, গড় রিটার্ন " + (a.ret * 100).toFixed(2) + "% (নেট " + (a.net * 100).toFixed(2) + "%); OOS " + (h.oos.n ? Math.round(h.oos.wr * 100) + "% (n=" + h.oos.n + ")" : "নমুনা নেই") + " — " + lab;
+}
+
 function zoneSeries(P, M) {
   var n = P.n, Z = new Array(n), i, j;
   for (i = 0; i < n; i++) Z[i] = 0;
@@ -2675,8 +3439,8 @@ function accStats(arr, f) {
 
 
 /* ================= AI ইঞ্জিন ৪: চার্ট ম্যাপ ও কার্ড ================= */
-var AI = { nVis: 80, off: 0, trade: "ai", layers: { sr: 1, sd: 1, ob: 1, fvg: 1, fib: 1, str: 1, pat: 1, sw: 1, tl: 1, lq: 1, bo: 1, pa: 1 }, hover: -1 };
-var AI_LAYERS = [["sr", "S/R"], ["sd", "Supply/Demand"], ["ob", "Order Block"], ["fvg", "FVG"], ["fib", "Fibonacci"], ["str", "HH/HL/BOS/CHOCH"], ["pat", "প্যাটার্ন"], ["sw", "Liquidity Sweep"], ["tl", "ট্রেন্ডলাইন"], ["lq", "লিকুইডিটি জোন"], ["bo", "ব্রেকআউট/রিটেস্ট"], ["pa", "প্রাইস অ্যাকশন"]];
+var AI = { nVis: 80, off: 0, trade: "ai", layers: { sr: 1, sd: 1, ob: 1, fvg: 1, fib: 1, str: 1, pat: 1, sw: 1, tl: 1, lq: 1, bo: 1, pa: 1, cp: 1, sq: 0, vl: 0, cb: 1, rz: 1, hp: 0 }, hover: -1 };
+var AI_LAYERS = [["sr", "S/R"], ["sd", "Supply/Demand"], ["ob", "Order Block"], ["fvg", "FVG"], ["fib", "Fibonacci"], ["str", "HH/HL/BOS/CHOCH"], ["pat", "প্যাটার্ন"], ["sw", "Liquidity Sweep"], ["tl", "ট্রেন্ডলাইন"], ["lq", "লিকুইডিটি জোন"], ["bo", "ব্রেকআউট/রিটেস্ট"], ["pa", "প্রাইস অ্যাকশন"], ["cp", "ক্যান্ডেল প্যাটার্ন"], ["sq", "সিকোয়েন্স"], ["vl", "ভলিউম সিগন্যাল"], ["cb", "ব্রেকআউট/রিটেস্ট (CND)"], ["rz", "রিজেকশন জোন"], ["hp", "ঐতিহাসিক মার্কার"]];
 var AI_TRADE = [["ai", "ট্রেড: AI পূর্বাভাস"], ["auto", "ট্রেড: জোন-অটো"], ["buy", "ট্রেড: BUY"], ["sell", "ট্রেড: SELL"], ["off", "ট্রেড: বন্ধ"]];
 (function () {
   try {
@@ -2846,6 +3610,7 @@ function drawMap() {
       g.fillStyle = c2; g.textAlign = "center"; g.fillText((o.dir > 0 ? "▲" : "▼") + short[o.sub], X(o.i0), yy);
     });
   }
+  if (L.M.cnd && L.M.cnd.ok) { try { cndDraw(L.M.cnd, { g: g, s: s, e: e, X: X, Y: Y, n: n, P: P, pill: pill, hline: hline, fr: fr, cBuy: cBuy, cSell: cSell, cMut: cMut, cHold: cHold, plotW: plotW }); } catch (exd) { if (window.console) console.error(exd); } }
   botDraw(g, L, s, e, X, Y, cBuy, cSell, cFg);
 
   // মার্কেট স্ট্রাকচার লেবেল ও BOS/CHOCH
@@ -2958,7 +3723,7 @@ function mapReadout() {
   var P = L.P, k = AI.hover;
   if (!AI.geo || k < 0 || k >= P.n) { box.textContent = "আঙুল রাখুন: ক্যান্ডেলের তথ্য। এক আঙুলে বাঁ-ডানে টানুন: পুরোনো ক্যান্ডেল। দুই আঙুলে চিমটি কেটে জুম করুন (মাউসে স্ক্রল)। দুইবার ট্যাপ: রিসেট।"; return; }
   var c = L.cd[k], ch = c.o ? c.c / c.o - 1 : 0;
-  box.textContent = fmtFull(P.t[k]) + " | O " + fmt(c.o) + " H " + fmt(c.h) + " L " + fmt(c.l) + " C " + fmt(c.c) + " (" + (ch >= 0 ? "+" : "") + pct(ch, 2) + ")";
+  box.textContent = fmtFull(P.t[k]) + " | O " + fmt(c.o) + " H " + fmt(c.h) + " L " + fmt(c.l) + " C " + fmt(c.c) + " (" + (ch >= 0 ? "+" : "") + pct(ch, 2) + ")" + (function () { try { return cndHoverText(L, k); } catch (e5) { return ""; } })();
 }
 var mapSigLast = "", botVer = 0;
 function mapSig() {
@@ -3224,9 +3989,9 @@ function renderAI() {
   var L = last; if (!L) return;
   var ok = L.M && L.M.ok && !(L.DQ && L.DQ.block);
   var dw = $("dqWarn"); if (dw) { dw.textContent = dqText(L); dw.hidden = !(L.DQ && (L.DQ.block || L.DQ.notes.length)); dw.className = L.DQ && L.DQ.block ? "warn" : "small"; }
-  ["mapCard", "intelCard", "mtfCard", "pdCard", "suCard", "botCard", "hsCard", "inCard"].forEach(function (id) { $(id).hidden = !ok; });
+  ["mapCard", "intelCard", "cndCard", "mtfCard", "pdCard", "suCard", "botCard", "hsCard", "inCard"].forEach(function (id) { $(id).hidden = !ok; });
   if (!ok) return;
-  redrawMap(); renderIntel(); renderMtf(); renderPred(); renderSetups(); renderBot(); renderHist(); renderInd();
+  redrawMap(); renderIntel(); try { renderCnd(); } catch (ex) { if (window.console) console.error(ex); } renderMtf(); renderPred(); renderSetups(); renderBot(); renderHist(); renderInd();
   var T = aiTrade(L), tl = $("mapTitle");
   tl.textContent = "AI চার্ট ম্যাপ · " + sp0text(L);
   try { var cc = aiCall(L); document.title = (cc.k === "call" ? "🔔 " + cc.pl.side + " কল · " : "") + sp0text(L); } catch (e) {}
@@ -3236,6 +4001,7 @@ function sp0text(L) { var sp = splitSym(L.base); return sp.coin + "/" + sp.quote
 function aiBuildAnalysis(P, key, nowMs, fc, livePx) {
   var IND = buildInd(P), M = buildMap(P), ENG = predictEngine(P, IND, M, key, nowMs, fc);
   try { M.intel = buildIntel(P, M); } catch (ex) { M.intel = null; if (window.console) console.error(ex); }
+  try { M.cnd = cndAnalyze(P, M, key, ""); } catch (ex) { M.cnd = { ok: false, err: "ক্যান্ডেল-ইন্টেলিজেন্স মডিউল ব্যর্থ: " + String(ex && ex.message || ex) }; if (window.console) console.error(ex); }
   var SU = buildSetups(P, M, ENG, livePx);
   return { IND: IND, M: M, ENG: ENG, SU: SU };
 }
