@@ -3591,11 +3591,19 @@ function ultDraw(UL, x) {
   }
   if (A.pd && XX && isFinite(XX.pdH[n - 1])) { x.hline(XX.pdH[n - 1], 0, x.plotW, x.cSell, [2, 3], 1); x.hline(XX.pdL[n - 1], 0, x.plotW, x.cBuy, [2, 3], 1); x.pill("PDH", x.plotW - 4, Y(XX.pdH[n - 1]), x.cSell, "#fff", "r"); x.pill("PDL", x.plotW - 4, Y(XX.pdL[n - 1]), x.cBuy, "#fff", "r"); }
   if (A.ng && UL.next && UL.next.ok && e === n) {
-    var N = UL.next, xc = X(n), hw = Math.max(2, x.cw * 0.32), col = UL.dir === "UP" ? x.cBuy : UL.dir === "DOWN" ? x.cSell : x.cMut, gl = g.globalAlpha;
-    g.globalAlpha = 0.18; g.fillStyle = col; g.fillRect(xc - hw * 1.6, Math.min(Y(N.highI[1]), Y(N.lowI[0])), hw * 3.2, Math.abs(Y(N.lowI[0]) - Y(N.highI[1]))); g.globalAlpha = 1;       // ৮০% হাই-লো ব্যবধান
-    g.strokeStyle = col; g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(xc, Y(N.high)); g.lineTo(xc, Y(N.low)); g.stroke();
-    var yo = Y(N.open), yc = Y(N.close); g.strokeRect(xc - hw, Math.min(yo, yc), hw * 2, Math.max(2, Math.abs(yc - yo))); g.setLineDash([]); g.globalAlpha = gl; g.lineWidth = 1;
-    x.pill((UL.dir === "UP" ? "▲ UP " : UL.dir === "DOWN" ? "▼ DOWN " : "◆ UNCERTAIN ") + (UL.p * 100).toFixed(0) + "%" + (UL.status === "validated" ? "" : " (অযাচাইকৃত)"), xc, Y(N.highI[1]) - 14, col, "#fff", "c");
+    var N = x.live || UL.next, lv = x.live, xc = X(n + 3), hw = Math.max(6, x.cw * 0.34), gl = g.globalAlpha;
+    var pu = UL.p, lean = pu >= 0.5 ? "UP" : "DOWN", col = lean === "UP" ? x.cBuy : x.cSell, cc = UL.status === "validated" ? col : x.cMut;
+    g.globalAlpha = 0.22; g.fillStyle = cc; g.fillRect(xc - hw * 1.7, Math.min(Y(N.highI[1]), Y(N.lowI[0])), hw * 3.4, Math.abs(Y(N.lowI[0]) - Y(N.highI[1]))); g.globalAlpha = 1;
+    g.strokeStyle = cc; g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(xc, Y(N.high)); g.lineTo(xc, Y(N.low)); g.stroke();
+    var yo = Y(N.open), yc = Y(N.close); g.strokeRect(xc - hw, Math.min(yo, yc), hw * 2, Math.max(3, Math.abs(yc - yo))); g.setLineDash([]);
+    g.globalAlpha = 0.28; g.fillStyle = cc; g.fillRect(xc - hw, Math.min(yo, yc), hw * 2, Math.max(3, Math.abs(yc - yo))); g.globalAlpha = gl; g.lineWidth = 1;
+    if (lv) { g.strokeStyle = x.cMut; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(X(n), Y(lv.px)); g.lineTo(xc - hw, Y(N.open)); g.stroke(); g.setLineDash([]); }
+    if (lv) { g.fillStyle = x.cFg || "#000"; g.beginPath(); g.arc(X(n), Y(lv.px), 3.2, 0, 6.2832); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 1; g.stroke(); }
+    var tag = (lean === "UP" ? "▲ " : "▼ ") + "ঝোঁক " + lean + " " + (Math.max(pu, 1 - pu) * 100).toFixed(0) + "%" + (UL.status === "validated" ? "" : " · অযাচাইকৃত");
+    var yb = x.padT + 34;
+    x.pill(tag, 4, yb, cc, "#fff", "l");
+    x.pill("অনুমান Close ~" + cndFx(N.close), 4, yb + 15, x.cMut, "#fff", "l");
+    if (lv) x.pill("লাইভ " + cndFx(lv.px), 4, yb + 30, x.cFg || "#000", "#fff", "l");
   }
 }
 /* ---------- কার্ড ---------- */
@@ -4050,6 +4058,7 @@ function drawMap() {
   var X = function (i) { return (i - s + 0.5) * cw; };
   var i, lo = Infinity, hi = -Infinity;
   for (i = s; i < e; i++) { if (P.l[i] < lo) lo = P.l[i]; if (P.h[i] > hi) hi = P.h[i]; }
+  if (off === 0 && AI.layers.ng && L.M.ultLive) { lo = Math.min(lo, L.M.ultLive.lowI[0]); hi = Math.max(hi, L.M.ultLive.highI[1]); }
   if (T && off === 0) { [T.sl, T.entry, T.tp[1]].forEach(function (v) { if (v < lo) lo = v; if (v > hi) hi = v; }); }
   var pad = (hi - lo) * 0.06 || hi * 0.001; lo -= pad; hi += pad;
   var Y = function (p) { return padT + (hi - p) / (hi - lo) * plotH; };
@@ -4162,9 +4171,9 @@ function drawMap() {
       g.fillStyle = c2; g.textAlign = "center"; g.fillText((o.dir > 0 ? "▲" : "▼") + short[o.sub], X(o.i0), yy);
     });
   }
-  if (L.M.ult && L.M.ult.ok) { try { ultDraw(L.M.ult, { g: g, s: s, e: e, X: X, Y: Y, n: n, P: P, pill: pill, hline: hline, fr: fr, cBuy: cBuy, cSell: cSell, cMut: cMut, cHold: cHold, plotW: plotW, cw: cw }); } catch (exu) { if (window.console) console.error(exu); } }
   if (L.M.cnd && L.M.cnd.ok) { try { cndDraw(L.M.cnd, { g: g, s: s, e: e, X: X, Y: Y, n: n, P: P, pill: pill, hline: hline, fr: fr, cBuy: cBuy, cSell: cSell, cMut: cMut, cHold: cHold, plotW: plotW }); } catch (exd) { if (window.console) console.error(exd); } }
   botDraw(g, L, s, e, X, Y, cBuy, cSell, cFg);
+  if (L.M.ult && L.M.ult.ok) { try { ultDraw(L.M.ult, { g: g, s: s, e: e, X: X, Y: Y, n: n, P: P, pill: pill, hline: hline, fr: fr, cBuy: cBuy, cSell: cSell, cMut: cMut, cHold: cHold, cFg: cFg, padT: padT, plotW: plotW, cw: cw, live: L.M.ultLive }); } catch (exu) { if (window.console) console.error(exu); } }
 
   // মার্কেট স্ট্রাকচার লেবেল ও BOS/CHOCH
   if (AI.layers.str) {
@@ -4556,6 +4565,17 @@ function aiBuildAnalysis(P, key, nowMs, fc, livePx) {
   try { M.intel = buildIntel(P, M); } catch (ex) { M.intel = null; if (window.console) console.error(ex); }
   try { M.cnd = cndAnalyze(P, M, key, ""); } catch (ex) { M.cnd = { ok: false, err: "ক্যান্ডেল-ইন্টেলিজেন্স মডিউল ব্যর্থ: " + String(ex && ex.message || ex) }; if (window.console) console.error(ex); }
   try { M.ult = ultFor(P, IND, M, key, nowMs); } catch (ex) { M.ult = { ok: false, err: "আল্ট্রা মডিউল ব্যর্থ: " + String(ex && ex.message || ex) }; if (window.console) console.error(ex); }
+  M.ultLive = null;
+  try {
+    var UN = M.ult && M.ult.ok && M.ult.next && M.ult.next.ok ? M.ult.next : null, lp = livePx > 0 ? livePx : (fc && fc.c > 0 ? fc.c : 0);
+    if (UN && lp > 0) {
+      var o0 = fc && fc.o > 0 ? fc.o : UN.open, dd = o0 - UN.open, hi0 = fc && fc.h > 0 ? Math.max(fc.h, lp) : lp, lo0 = fc && fc.l > 0 ? Math.min(fc.l, lp) : lp;
+      var sh = function (v) { return v + dd; };
+      M.ultLive = { px: lp, open: o0, realOpen: !!(fc && fc.o > 0), close: sh(UN.close), closeI: [sh(UN.closeI[0]), sh(UN.closeI[1])],
+        high: Math.max(sh(UN.high), hi0), highI: [Math.max(sh(UN.highI[0]), hi0), Math.max(sh(UN.highI[1]), hi0)],
+        low: Math.min(sh(UN.low), lo0), lowI: [Math.min(sh(UN.lowI[0]), lo0), Math.min(sh(UN.lowI[1]), lo0)], soHi: hi0, soLo: lo0 };
+    }
+  } catch (exl) { M.ultLive = null; }
   var SU = buildSetups(P, M, ENG, livePx);
   return { IND: IND, M: M, ENG: ENG, SU: SU };
 }
