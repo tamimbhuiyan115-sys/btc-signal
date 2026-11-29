@@ -271,7 +271,7 @@ ul.plan { list-style: none; padding: 0; margin: 0 0 6px; } ul.plan li { padding:
   </section>
 
   <section class="card" id="botCard" hidden>
-    <h2>অটো ডেমো বট (নকল টাকা, আসল দাম) · PAPER TRADING RESULT · সংস্করণ ২৬</h2>
+    <h2>অটো ডেমো বট (নকল টাকা, আসল দাম) · PAPER TRADING RESULT · সংস্করণ ২৭</h2>
     <p class="small">বট নিজে চার্ট ম্যাপ করে, ভালো সেটআপ পেলে Entry/SL/TP সহ ট্রেডে ঢোকে আর নিজেই বের হয়। টাকা নকল, দাম ও ক্যান্ডেল আসল। এখান থেকেই বোঝা যাবে সিগনাল আসলে কতটা কাজের।</p>
     <div class="fields">
       <label><input type="checkbox" id="botOn"> বট চালু</label>
@@ -1094,17 +1094,28 @@ function pvResolve(nw) {
 }
 function pvConf(p, dir) { return dir === "UNCERTAIN" ? "P(UP) " + (p * 100).toFixed(0) + "%" : (Math.max(p, 1 - p) * 100).toFixed(0) + "%"; }
 function pvDraw(x) {
-  var A = AI.layers; if (!A.ng || !PV || PV.err || !PV.nx || !last || PV.base !== last.base || PV.key !== last.key || x.e !== x.n) return;
-  var P = x.P, n = x.n, tm = TFMS[PV.key], sl = Math.round(n - 1 + (PV.endW - P.t[n - 1]) / tm); if (sl < n || sl > n + 10) return;
-  var N = PV.nx, g = x.g, X = x.X, Y = x.Y, xc = X(sl), hw = Math.max(6, x.cw * 0.34), gl = g.globalAlpha, cc = PV.dir === "UP" ? x.cBuy : PV.dir === "DOWN" ? x.cSell : x.cMut;
+  if (!last || x.e !== x.n || !AI.layers.ng) return;
+  var g = x.g, nw = Date.now(), tm = TFMS[last.key], endW = (Math.floor(nw / tm) + 1) * tm, remW = Math.ceil((endW - nw) / 1000), P = x.P, n = x.n;
+  function big(txt, bg) {
+    g.save(); g.font = "700 12px -apple-system, system-ui, sans-serif"; g.textBaseline = "middle"; g.textAlign = "right";
+    var tw = g.measureText(txt).width + 18, x1 = x.plotW - 4, y1 = x.padT + 14; g.fillStyle = bg; g.beginPath();
+    if (g.roundRect) g.roundRect(x1 - tw, y1 - 13, tw, 26, 8); else g.rect(x1 - tw, y1 - 13, tw, 26); g.fill(); g.fillStyle = "#fff"; g.fillText(txt, x1 - 9, y1 + 1); g.restore();
+  }
+  var cur = PV && PV.base === last.base && PV.key === last.key ? PV : null;
+  if (!cur || cur.err || !(cur.endW === endW || cur.endW === endW - tm)) {
+    if (remW <= 10 && remW >= 1 && !(cur && cur.err && cur.endW === endW)) big("⏱ " + remW + " সে.", x.cMut);
+    return;
+  }
+  var cls = cur.dir === "UP" ? "UP" : cur.dir === "DOWN" ? "DOWN" : "NONE", label = cls === "UP" ? "🟢 UP ↑ " + pvConf(cur.p, "UP") : cls === "DOWN" ? "🔴 DOWN ↓ " + pvConf(cur.p, "DOWN") : "⚪ NO CLEAR SIGNAL";
+  big(label, cls === "UP" ? x.cBuy : cls === "DOWN" ? x.cSell : x.cMut);
+  if (cls === "NONE" || !cur.nx) return;
+  var tgt = Math.round(n - 1 + (cur.endW - P.t[n - 1]) / tm); if (tgt < n || tgt > n + 10) return;
+  var N = cur.nx, X = x.X, Y = x.Y, xc = X(tgt), hw = Math.max(6, x.cw * 0.34), gl = g.globalAlpha, cc = cls === "UP" ? x.cBuy : x.cSell;
   g.globalAlpha = 0.2; g.fillStyle = cc; g.fillRect(xc - hw * 1.7, Math.min(Y(N.highI[1]), Y(N.lowI[0])), hw * 3.4, Math.abs(Y(N.lowI[0]) - Y(N.highI[1]))); g.globalAlpha = 1;
   g.strokeStyle = cc; g.lineWidth = 1.8; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(xc, Y(N.high)); g.lineTo(xc, Y(N.low)); g.stroke();
   var yo = Y(N.open), yc = Y(N.close); g.strokeRect(xc - hw, Math.min(yo, yc), hw * 2, Math.max(3, Math.abs(yc - yo))); g.setLineDash([]);
   g.globalAlpha = 0.35; g.fillStyle = cc; g.fillRect(xc - hw, Math.min(yo, yc), hw * 2, Math.max(3, Math.abs(yc - yo))); g.globalAlpha = gl; g.lineWidth = 1;
-  x.pill((PV.dir === "UP" ? "▲ " : PV.dir === "DOWN" ? "▼ " : "◆ ") + PV.dec, xc, Y(N.highI[1]) - 10, PV.dec === "BUY" ? x.cBuy : PV.dec === "SELL" ? x.cSell : x.cMut, "#fff", "c");
-  var yb = x.padT + 34 + 45;
-  x.pill("পরের ক্যান্ডেল (প্রি-ক্লোজ): " + PV.dir + " " + pvConf(PV.p, PV.dir) + " · " + PV.dec, 4, yb, cc, "#fff", "l");
-  x.pill("O " + cndFx(N.open) + " H " + cndFx(N.high) + " L " + cndFx(N.low) + " C " + cndFx(N.close), 4, yb + 15, x.cMut, "#fff", "l");
+  x.pill((cls === "UP" ? "▲ " : "▼ ") + cur.dec, xc, Y(N.highI[1]) - 10, cur.dec === "BUY" ? x.cBuy : cur.dec === "SELL" ? x.cSell : x.cMut, "#fff", "c");
 }
 function pvRender(nw, endW, tm) {
   var box = $("mapPreview"); if (!box || !last) return;
@@ -1115,15 +1126,16 @@ function pvRender(nw, endW, tm) {
   if (cur && cur.err && cur.endW === endW) lines.push("⚠️ প্রি-ক্লোজ পূর্বাভাস হয়নি: " + cur.err);
   else if (cur && !cur.err && (cur.endW === endW || cur.endW === endW - tm)) {
     var closed = cur.endW === endW - tm, N = cur.nx;
-    lines.push((closed ? "চলমান ক্যান্ডেল — ক্লোজের ১০ সে. আগের পূর্বাভাস: " : "পরের ক্যান্ডেল — প্রি-ক্লোজ পূর্বাভাস: ") + (cur.dir === "UP" ? "▲ UP" : cur.dir === "DOWN" ? "▼ DOWN" : "◆ UNCERTAIN") + " · " + (cur.val ? "ক্যালিব্রেটেড" : "অযাচাইকৃত") + " " + pvConf(cur.p, cur.dir) + " · সিদ্ধান্ত: " + cur.dec);
-    lines.push(cur.val ? "✅ মডেল ঐতিহাসিক যাচাই পাস করেছে" : "⚠️ মডেল যাচাই পাস করেনি — দিক UNCERTAIN, ঝোঁক শুধু দেখার জন্য: " + (cur.lean === "UP" ? "▲ UP" : "▼ DOWN") + " " + (Math.max(cur.p, 1 - cur.p) * 100).toFixed(0) + "%");
+    lines.push((closed ? "চলমান ক্যান্ডেল — ক্লোজের ১০ সে. আগের পূর্বাভাস: " : "পরের ক্যান্ডেল — প্রি-ক্লোজ পূর্বাভাস: ") + (cur.dir === "UP" ? "🟢 UP ↑" : cur.dir === "DOWN" ? "🔴 DOWN ↓" : "⚪ NO CLEAR SIGNAL") + " · " + (cur.val ? "ক্যালিব্রেটেড" : "অযাচাইকৃত") + " " + pvConf(cur.p, cur.dir) + " · সিদ্ধান্ত: " + cur.dec);
+    lines.push(cur.val ? "✅ মডেল ঐতিহাসিক যাচাই পাস করেছে" : "⚠️ মডেল যাচাই পাস করেনি — NO CLEAR SIGNAL, ঝোঁক শুধু দেখার জন্য: " + (cur.lean === "UP" ? "▲ UP" : "▼ DOWN") + " " + (Math.max(cur.p, 1 - cur.p) * 100).toFixed(0) + "%");
     if (cur.dec === "NO TRADE" && cur.why) lines.push("NO TRADE কারণ: " + cur.why);
+    lines.push("🔒 পূর্বাভাস লক করা — আর বদলায় না। পরের ক্যান্ডেল বন্ধ হলে WIN/LOSS বসবে।");
     if (N) { lines.push("অনুমান: Open " + cndFx(N.open) + " · High " + cndFx(N.high) + " · Low " + cndFx(N.low) + " · Close " + cndFx(N.close) + " (Close ৮০%: " + cndFx(N.closeI[0]) + "–" + cndFx(N.closeI[1]) + ")"); lines.push("ক্যান্ডেলের আকৃতি: " + cur.shape + " · প্রত্যাশিত রেঞ্জ " + cndFx(N.high - N.low) + " — গ্যারান্টিযুক্ত দাম নয়"); }
   } else if (pvBusy) lines.push("⏳ প্রি-ক্লোজ পূর্বাভাস হিসাব হচ্ছে…");
   else lines.push("⏱ ক্যান্ডেল বন্ধের ১০ সেকেন্ড আগে (" + Math.max(0, remW - 10) + " সে. পরে) পরের ক্যান্ডেলের পূর্বাভাস আসবে।");
   if (a.length) {
     var s = "লাইভ ট্র্যাক-রেকর্ড (আসল ক্যান্ডেলে মেলানো, শুধু পূর্বাভাস): ";
-    if (dirA.length) { var w = uWil(hit(dirA, "d"), dirA.length); s += "UP/DOWN কল " + hit(dirA, "d") + "/" + dirA.length + " = " + (hit(dirA, "d") / dirA.length * 100).toFixed(0) + "% (৯৫% CI " + (w.lo * 100).toFixed(0) + "–" + (w.hi * 100).toFixed(0) + "%)"; } else s += "UP/DOWN কল এখনো নেই (সব UNCERTAIN)";
+    if (dirA.length) { var w = uWil(hit(dirA, "d"), dirA.length); s += "WIN/LOSS — UP/DOWN কল " + hit(dirA, "d") + "/" + dirA.length + " = " + (hit(dirA, "d") / dirA.length * 100).toFixed(0) + "% (৯৫% CI " + (w.lo * 100).toFixed(0) + "–" + (w.hi * 100).toFixed(0) + "%)"; } else s += "UP/DOWN কল এখনো নেই (সব NO CLEAR SIGNAL)";
     s += " · ঝোঁক-সহ সব " + hit(a) + "/" + a.length + (trA.length ? " · BUY/SELL সিদ্ধান্ত " + trA.filter(function (r) { return (r.dc === "BUY") === (r.r === "UP"); }).length + "/" + trA.length + " সঠিক" : ""); lines.push(s);
     var ce = [], ex = 0; a.forEach(function (r) { if (r.pc && r.ac) { ce.push(Math.abs(r.pc - r.ac) / r.ac); } }); if (ce.length) { ex = ce.reduce(function (p, q) { return p + q; }, 0) / ce.length; lines.push("Close অনুমানের গড় ভুল: " + (ex * 100).toFixed(3) + "% (n=" + ce.length + ")"); }
     if (a.length < 30) lines.push("নমুনা " + a.length + " — কম, নির্ভরযোগ্য নয়");
@@ -1137,7 +1149,7 @@ function pvRender(nw, endW, tm) {
     var tb = document.createElement("table"); tb.className = "tbl"; var hr = document.createElement("tr");
     ["ক্যান্ডেল", "দিক", "P(UP)", "সিদ্ধান্ত", "অনুমান Close", "আসল Close", "ফল"].forEach(function (t) { hr.appendChild(el("th", "", t)); }); tb.appendChild(hr);
     hist.forEach(function (r) {
-      var d = new Date(r.e), tr = document.createElement("tr"), res = r.r === "UP" || r.r === "DOWN" ? (r.d === "UNCERTAIN" ? "– (UNCERTAIN, আসল " + r.r + ")" : (r.d === r.r ? "✅" : "❌") + " " + r.r) : r.r === "FLAT" ? "সমান" : r.r === "?" ? "মেলেনি" : "অপেক্ষা";
+      var d = new Date(r.e), tr = document.createElement("tr"), res = r.r === "UP" || r.r === "DOWN" ? (r.d === "UNCERTAIN" ? "NO SIGNAL (আসল " + r.r + ")" : (r.d === r.r ? "WIN" : "LOSS") + " (আসল " + r.r + ")") : r.r === "FLAT" ? "সমান" : r.r === "?" ? "মেলেনি" : "অপেক্ষা";
       [two(d.getHours()) + ":" + two(d.getMinutes()), r.d, (r.p * 100).toFixed(0) + "%", r.dc || "–", r.pc ? cndFx(r.pc) : "–", r.ac ? cndFx(r.ac) : "–", res].forEach(function (t) { tr.appendChild(el("td", "", t)); }); tb.appendChild(tr);
     });
     var wr = el("div", ""); wr.style.overflowX = "auto"; wr.appendChild(tb); dt.appendChild(wr); box.appendChild(dt);
@@ -1159,6 +1171,7 @@ function tickClock() {
       }
       if (!busy && !pvBusy && remW <= 10 && remW >= 2 && preAt !== endW) { preAt = endW; pvRun(endW); }                 // ক্লোজের ~১০ সেকেন্ড আগে প্রি-ক্লোজ পূর্বাভাস
       pvResolve(nw); pvRender(nw, endW, tm);
+      if ((remW <= 10 && remW >= 1) || (PV && PV.endW === endW - tm && nw - (endW - tm) < 3000)) { try { redrawMap(); } catch (exr) {} }      // শেষ ১০ সেকেন্ডের কাউন্টডাউন চার্টে
       if (!busy && nw - (endW - tm) >= 1500 && nw - (endW - tm) < 20000 && postAt !== endW && nw - aiAutoAt > 2500) { postAt = endW; aiAutoAt = nw; run(false); }   // ক্যান্ডেল বন্ধের পরপরই বন্ধ ক্যান্ডেল সহ নতুন বিশ্লেষণ
     } catch (ext) {}
     if (last && !busy && nw - aiAutoAt > 12000 && botDue(last, nw)) { aiAutoAt = nw; run(false); }
@@ -3706,7 +3719,6 @@ function ultDraw(UL, x) {
     x.pill("অনুমান Close ~" + cndFx(N.close), 4, yb + 15, x.cMut, "#fff", "l");
     if (lv) x.pill("লাইভ " + cndFx(lv.px), 4, yb + 30, x.cFg || "#000", "#fff", "l");
   }
-  try { pvDraw(x); } catch (exq) { if (window.console) console.error(exq); }
 }
 /* ---------- কার্ড ---------- */
 function ultPct(x, d) { return isFinite(x) ? (x * 100).toFixed(d == null ? 0 : d) + "%" : "–"; }
@@ -4276,7 +4288,9 @@ function drawMap() {
   }
   if (L.M.cnd && L.M.cnd.ok) { try { cndDraw(L.M.cnd, { g: g, s: s, e: e, X: X, Y: Y, n: n, P: P, pill: pill, hline: hline, fr: fr, cBuy: cBuy, cSell: cSell, cMut: cMut, cHold: cHold, plotW: plotW }); } catch (exd) { if (window.console) console.error(exd); } }
   botDraw(g, L, s, e, X, Y, cBuy, cSell, cFg);
-  if (L.M.ult && L.M.ult.ok) { try { ultDraw(L.M.ult, { g: g, s: s, e: e, X: X, Y: Y, n: n, P: P, pill: pill, hline: hline, fr: fr, cBuy: cBuy, cSell: cSell, cMut: cMut, cHold: cHold, cFg: cFg, padT: padT, plotW: plotW, cw: cw, live: L.M.ultLive }); } catch (exu) { if (window.console) console.error(exu); } }
+  var ux = { g: g, s: s, e: e, X: X, Y: Y, n: n, P: P, pill: pill, hline: hline, fr: fr, cBuy: cBuy, cSell: cSell, cMut: cMut, cHold: cHold, cFg: cFg, padT: padT, plotH: plotH, plotW: plotW, cw: cw, live: L.M.ultLive };
+  if (L.M.ult && L.M.ult.ok) { try { ultDraw(L.M.ult, ux); } catch (exu) { if (window.console) console.error(exu); } }
+  try { pvDraw(ux); } catch (exq) { if (window.console) console.error(exq); }
 
   // মার্কেট স্ট্রাকচার লেবেল ও BOS/CHOCH
   if (AI.layers.str) {
