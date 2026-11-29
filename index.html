@@ -248,6 +248,11 @@ ul.plan { list-style: none; padding: 0; margin: 0 0 6px; } ul.plan li { padding:
     <div id="cndBody"></div>
   </section>
 
+  <section class="card" id="ultCard" hidden>
+    <h2>আল্ট্রা পরবর্তী-ক্যান্ডেল ইন্টেলিজেন্স (ফিচার রেজিস্ট্রি · ফিউশন · ওয়াক-ফরওয়ার্ড) · HISTORICAL ANALYSIS / BACKTEST RESULT</h2>
+    <div id="ultBody"></div>
+  </section>
+
   <section class="card" id="mtfCard" hidden>
     <h2>মাল্টি-টাইমফ্রেম তুলনা ও চূড়ান্ত সিদ্ধান্ত</h2>
     <div id="mtfBody"></div>
@@ -264,7 +269,7 @@ ul.plan { list-style: none; padding: 0; margin: 0 0 6px; } ul.plan li { padding:
   </section>
 
   <section class="card" id="botCard" hidden>
-    <h2>অটো ডেমো বট (নকল টাকা, আসল দাম) · PAPER TRADING RESULT · সংস্করণ ২৪</h2>
+    <h2>অটো ডেমো বট (নকল টাকা, আসল দাম) · PAPER TRADING RESULT · সংস্করণ ২৫</h2>
     <p class="small">বট নিজে চার্ট ম্যাপ করে, ভালো সেটআপ পেলে Entry/SL/TP সহ ট্রেডে ঢোকে আর নিজেই বের হয়। টাকা নকল, দাম ও ক্যান্ডেল আসল। এখান থেকেই বোঝা যাবে সিগনাল আসলে কতটা কাজের।</p>
     <div class="fields">
       <label><input type="checkbox" id="botOn"> বট চালু</label>
@@ -721,6 +726,7 @@ function unifiedSignal(L) {
     else if (cb.verdict === side) { score += 6; U.pros.push("চার্ট কাঠামো একই দিকে (" + cb.verdict + ", পক্ষপাত " + cb.bias.toFixed(2) + ")"); }
     else { U.blockers.push("চার্ট কাঠামো " + cb.verdict + " বলছে, AI পূর্বাভাস " + side + " — মেলেনি, জোর করে ট্রেড নয়"); U.conflicts.push("চার্ট " + cb.verdict + " ↔ AI " + side); }
   }
+  ultGate(L, side, U);
   // ক্যান্ডেল-ইন্টেলিজেন্স: ৬টা স্বাধীন প্রমাণ-গ্রুপের অন্তত ৩টা একমত না হলে ট্রেড নয়
   var CN = L.M.cnd;
   if (!CN || !CN.ok) U.blockers.push("ক্যান্ডেল-ইন্টেলিজেন্স মডিউল ব্যর্থ/ডেটা কম" + (CN && CN.err ? " (" + CN.err + ")" : "") + " — যাচাই ছাড়া সিগনাল নয়");
@@ -785,7 +791,7 @@ function mtfScan() {
 function mtfRefresh() {
   if (!last) return;
   var d0 = last.U ? last.U.decision + "|" + last.U.score : "";
-  try { applyUnified(last); if (last.U.decision + "|" + last.U.score !== d0) render(); else { renderMtf(); try { renderCnd(); } catch (e3) {} } } catch (e) { if (window.console) console.error(e); }
+  try { applyUnified(last); if (last.U.decision + "|" + last.U.score !== d0) render(); else { renderMtf(); try { renderCnd(); } catch (e3) {} try { renderUlt(); } catch (e4) {} } } catch (e) { if (window.console) console.error(e); }
 }
 function mtfAge(c) { var s = Math.round((Date.now() - c.at) / 1000); return s < 90 ? s + " সে. আগে" : Math.round(s / 60) + " মি. আগে"; }
 
@@ -3106,6 +3112,552 @@ function cndHistLine(h, p) {
   return "n=" + a.n + " (ট্রেন " + h.train.n + "/ভ্যাল " + h.val.n + "/OOS " + h.oos.n + "); জয় " + a.wins + ", ব্যর্থ " + a.fails + " → " + Math.round(a.wr * 100) + "% (CI " + Math.round(a.lo * 100) + "–" + Math.round(a.hi * 100) + "%); ঊর্ধ্ব/নিম্ন ফল " + a.up + "/" + a.down + "; গড় অনুকূল " + (a.fav * 100).toFixed(2) + "%, প্রতিকূল " + (a.adv * 100).toFixed(2) + "%, গড় রিটার্ন " + (a.ret * 100).toFixed(2) + "% (নেট " + (a.net * 100).toFixed(2) + "%); OOS " + (h.oos.n ? Math.round(h.oos.wr * 100) + "% (n=" + h.oos.n + ")" : "নমুনা নেই") + " — " + lab;
 }
 
+/* ================= ULT — আল্ট্রা পরবর্তী-ক্যান্ডেল ইন্টেলিজেন্স: ফিচার রেজিস্ট্রি (ক্যাটাগরি ১–১৩) =================
+   প্রতিটা ফিচারের arr[i] শুধু i পর্যন্ত বন্ধ ক্যান্ডেল ব্যবহার করে (লুক-অ্যাহেড নেই — টেস্টে ছাঁটাই-তুলনায় যাচাই করা)।
+   kind "dir": মান [-1,1], ধনাত্মক = পরের ক্যান্ডেল UP-এর পক্ষে ধরা হয়েছে (ঐতিহাসিক যাচাইয়ে উল্টো দিকও শেখা যেতে পারে)।
+   kind "ctx": প্রসঙ্গ/অস্থিরতা/রেজিম — দিক দেয় না। avail:false = প্রয়োজনীয় ডেটা নেই, মডিউল বন্ধ (কোনো ডেটা বানানো হয়নি)। */
+var ULT_VER = "ult1", ULT_NMAX = 700, ULT_W0 = 60;
+var ULT_CATS = [
+  { k: "A", n: "ক্যান্ডেল অ্যানাটমি" }, { k: "CP", n: "ক্যান্ডেলস্টিক প্যাটার্ন" }, { k: "Q", n: "ক্যান্ডেল সিকোয়েন্স" }, { k: "R", n: "প্রাইস অ্যাকশন" }, { k: "V", n: "ভলিউম ও RVOL" },
+  { k: "OF", n: "অর্ডার ফ্লো" }, { k: "Y", n: "লিকুইডিটি ও স্টপ-হান্ট" }, { k: "VP", n: "ভলিউম প্রোফাইল" }, { k: "S", n: "মার্কেট স্ট্রাকচার / স্মার্ট মানি" }, { k: "B", n: "ব্রেকআউট / রিটেস্ট / ফলস ব্রেক" },
+  { k: "D", n: "ডায়নামিক সাপোর্ট-রেজিস্ট্যান্স" }, { k: "T", n: "ট্রেন্ড ও মুভিং এভারেজ" }, { k: "M", n: "মোমেন্টাম ও অসিলেটর" }, { k: "G", n: "ডাইভারজেন্স" }, { k: "X", n: "ভোলাটিলিটি ও পরিসংখ্যান" },
+  { k: "W", n: "উইকফ" }, { k: "F", n: "ফিবোনাচি ও জ্যামিতি" }, { k: "E", n: "এলিয়ট / সাইকেল" }, { k: "H", n: "মাল্টি-টাইমফ্রেম" }, { k: "IM", n: "ইন্টারমার্কেট কোরিলেশন" },
+  { k: "DV", n: "ডেরিভেটিভস ও লিকুইডেশন" }, { k: "Z", n: "রেজিম ও সেশন" }, { k: "P", n: "পরিসংখ্যান/সম্ভাবনা পূর্বাভাস" }, { k: "N", n: "মেশিন লার্নিং মডেল" }, { k: "AD", n: "অ্যাডাপটিভ/ত্রুটি-সংশোধন" }];
+function uNA(n) { var a = new Array(n), i; for (i = 0; i < n; i++) a[i] = NaN; return a; }
+function uClip(x, lim) { lim = lim || 1; return x > lim ? lim : x < -lim ? -lim : x; }
+function uSgn(x) { return x > 0 ? 1 : x < 0 ? -1 : 0; }
+function uMean(a, s, e) { var x = 0, k = 0, i; for (i = s; i <= e; i++) if (isFinite(a[i])) { x += a[i]; k++; } return k ? x / k : NaN; }
+function uSd(a, s, e) { var m = uMean(a, s, e), x = 0, k = 0, i; if (!isFinite(m)) return NaN; for (i = s; i <= e; i++) if (isFinite(a[i])) { x += (a[i] - m) * (a[i] - m); k++; } return k > 1 ? Math.sqrt(x / (k - 1)) : NaN; }
+function uSlope(a, s, e) { var n = e - s + 1, sx = 0, sy = 0, sxy = 0, sxx = 0, i; if (n < 3) return NaN; for (i = 0; i < n; i++) { var y = a[s + i]; if (!isFinite(y)) return NaN; sx += i; sy += y; sxy += i * y; sxx += i * i; } var d = n * sxx - sx * sx; return d ? (n * sxy - sx * sy) / d : NaN; }
+function uCorr(a, b, s, e) { var n = 0, sa = 0, sb = 0, i; for (i = s; i <= e; i++) { if (!isFinite(a[i]) || !isFinite(b[i])) return NaN; sa += a[i]; sb += b[i]; n++; } if (n < 4) return NaN; var ma = sa / n, mb = sb / n, sxy = 0, sxx = 0, syy = 0; for (i = s; i <= e; i++) { sxy += (a[i] - ma) * (b[i] - mb); sxx += (a[i] - ma) * (a[i] - ma); syy += (b[i] - mb) * (b[i] - mb); } return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : NaN; }
+/* কার্যকর পিভট (ফ্র্যাক্টাল k): পিভট j কেবল j+k বারে নিশ্চিত হয় — তাই i-তে শুধু j ≤ i-k পিভট ব্যবহারযোগ্য */
+function uPivots(P, k) {
+  var n = P.n, H = [], Lw = [], j, q, ph, pl;
+  for (j = k; j < n - k; j++) {
+    ph = true; pl = true;
+    for (q = 1; q <= k; q++) { if (!(P.h[j] > P.h[j - q] && P.h[j] >= P.h[j + q])) ph = false; if (!(P.l[j] < P.l[j - q] && P.l[j] <= P.l[j + q])) pl = false; }
+    if (ph) H.push({ j: j, p: P.h[j], conf: j + k }); if (pl) Lw.push({ j: j, p: P.l[j], conf: j + k });
+  }
+  return { H: H, L: Lw };
+}
+function uPivAt(piv, i, m) {                                   // i-তে নিশ্চিত শেষ m টা পিভট (পুরোনো→নতুন)
+  var out = [], q; for (q = piv.length - 1; q >= 0 && out.length < m; q--) if (piv[q].conf <= i) out.unshift(piv[q]); return out;
+}
+/* i-তে নিশ্চিত পিভট তালিকা, প্রতিটার জন্য এক পাসে: ph[i] = {a: শেষ, b: তার আগের} */
+function uPivSeries(piv, n, m) {
+  var res = new Array(n), q = 0, cur = [], i;
+  for (i = 0; i < n; i++) { while (q < piv.length && piv[q].conf <= i) { cur.push(piv[q]); if (cur.length > m) cur.shift(); q++; } res[i] = cur.slice(); }
+  return res;
+}
+function ultBuild(P, IND, M, g) {
+  var n = P.n, o = P.o, h = P.h, l = P.l, c = P.c, v = P.v, t = P.t, A = g.A, F = [], i, k, st = Math.max(ULT_W0, n - ULT_NMAX);
+  function reg(id, cat, name, def, inp, kind, fn, heavy) {
+    var arr = uNA(n), s0 = heavy ? Math.max(st, 130) : ULT_W0, q; for (q = s0; q < n; q++) { var x = fn(q); arr[q] = isFinite(x) ? (kind === "dir" ? uClip(x) : x) : NaN; }
+    F.push({ id: id, cat: cat, name: name, def: def, inp: inp, kind: kind, arr: arr, avail: true, src: "new" });
+  }
+  function regArr(id, cat, name, def, inp, kind, arr) { var q; for (q = 0; q < arr.length; q++) { if (!isFinite(arr[q])) arr[q] = NaN; else if (kind === "dir") arr[q] = uClip(arr[q]); } F.push({ id: id, cat: cat, name: name, def: def, inp: inp, kind: kind, arr: arr, avail: true, src: "new" }); }
+  function off(id, cat, name, def, inp, why) { F.push({ id: id, cat: cat, name: name, def: def, inp: inp, kind: "dir", arr: null, avail: false, why: why, src: "new" }); }
+  var ret = uNA(n), lr = uNA(n); for (i = 1; i < n; i++) { ret[i] = (c[i] - c[i - 1]) / c[i - 1]; lr[i] = Math.log(c[i] / c[i - 1]); }
+  var up = function (q) { return c[q] > o[q] ? 1 : c[q] < o[q] ? -1 : 0; };
+  /* ---------- A: ক্যান্ডেল অ্যানাটমি ---------- */
+  reg("A01", "A", "সাইন-যুক্ত বডি ÷ ATR", "(C−O)/ATR ÷ 2, [-১,১]-এ ছাঁটা", "OHLC, ATR14", "dir", function (q) { return (c[q] - o[q]) / A[q] / 2; });
+  reg("A02", "A", "ক্লোজ লোকেশন", "২×(C−L)/(H−L) − ১", "OHLC", "dir", function (q) { return g.R[q] > 0 ? 2 * g.cp[q] - 1 : 0; });
+  reg("A03", "A", "উইক-ভারসাম্য", "(নিচের উইক − উপরের উইক)/রেঞ্জ", "OHLC", "dir", function (q) { return g.R[q] > 0 ? (g.LW[q] - g.UW[q]) / g.R[q] : 0; });
+  reg("A04", "A", "ওপেন-গ্যাপ ÷ ATR", "(O − আগের C)/ATR", "OHLC, ATR", "dir", function (q) { return (o[q] - c[q - 1]) / A[q]; });
+  reg("A05", "A", "৫-ক্যান্ডেল বডি-আধিপত্য", "Σ(C−O) / Σ|C−O| (৫ ক্যান্ডেল)", "OHLC", "dir", function (q) { var a = 0, b = 0, j; for (j = q - 4; j <= q; j++) { a += c[j] - o[j]; b += Math.abs(c[j] - o[j]); } return b > 0 ? a / b : 0; });
+  reg("A06", "A", "রেঞ্জ z-স্কোর", "(রেঞ্জ − গড়₂₀)/σ₂₀", "H, L", "ctx", function (q) { var m = uMean(g.R, q - 19, q), s = uSd(g.R, q - 19, q); return s > 0 ? (g.R[q] - m) / s : NaN; });
+  reg("A07", "A", "বডি ÷ রেঞ্জ", "|C−O|/(H−L)", "OHLC", "ctx", function (q) { return g.bp[q]; });
+  reg("A08", "A", "আগের ক্যান্ডেলের মধ্যবিন্দুর তুলনায় ক্লোজ", "(C − (H₋₁+L₋₁)/2)/ATR", "OHLC, ATR", "dir", function (q) { return (c[q] - (h[q - 1] + l[q - 1]) / 2) / A[q] / 2; });
+  reg("A09", "A", "দুই-ক্যান্ডেল থ্রাস্ট", "(C − O₋₁)/ATR ÷ 3", "OHLC, ATR", "dir", function (q) { return (c[q] - o[q - 1]) / A[q] / 3; });
+  reg("A10", "A", "৫-ক্যান্ডেল উইক-চাপ", "(ΣLW − ΣUW)/ΣRange (৫ ক্যান্ডেল)", "OHLC", "dir", function (q) { var a = 0, b = 0, r = 0, j; for (j = q - 4; j <= q; j++) { a += g.LW[j]; b += g.UW[j]; r += g.R[j]; } return r > 0 ? (a - b) / r : 0; });
+  reg("A11", "A", "ট্রু-রেঞ্জ ÷ ATR", "max(H−L, |H−C₋₁|, |L−C₋₁|)/ATR", "OHLC, ATR", "ctx", function (q) { return Math.max(h[q] - l[q], Math.abs(h[q] - c[q - 1]), Math.abs(l[q] - c[q - 1])) / A[q]; });
+  reg("A12", "A", "বডি-সম্প্রসারণ (সাইন-যুক্ত)", "(|বডি| ÷ |আগের বডি| − ১) × বর্তমান দিক, ছাঁটা", "OHLC", "dir", function (q) { var pb = Math.abs(c[q - 1] - o[q - 1]); return pb > 0 ? uClip((Math.abs(c[q] - o[q]) / pb - 1) / 2) * up(q) : 0; });
+  /* ---------- CP: ক্যান্ডেলস্টিক প্যাটার্ন (v24 লাইব্রেরি — ১২৫টা প্যাটার্ন একটা দিক-সূচকে) ---------- */
+  var cpA = uNA(n); for (i = 12; i < n; i++) { var dd = cndDetectAt(g, i), sm = 0; dd.forEach(function (d) { sm += d.dir * (d.nb >= 3 ? 1 : d.nb === 2 ? 0.7 : 0.45); }); cpA[i] = uClip(sm); }
+  regArr("CP01", "CP", "প্যাটার্ন নেট-দিক (১২৫-প্যাটার্ন লাইব্রেরি)", "Σ দিক × ওজন (১-ক্যান্ডেল ০.৪৫, ২-ক্যান্ডেল ০.৭, ৩+ ১.০), ছাঁটা; ডুপ্লিকেট/বিরোধ বাদ", "OHLCV", "dir", cpA);
+  /* ---------- Q: ক্যান্ডেল সিকোয়েন্স ---------- */
+  reg("Q01", "Q", "ধারার দৈর্ঘ্য (streak)", "একই-রঙের টানা ক্যান্ডেল সংখ্যা ÷ ৫ × দিক", "OHLC", "dir", function (q) { var d = up(q), r = 0, j; for (j = q; j >= 0 && up(j) === d && d !== 0; j--) r++; return d * Math.min(r, 5) / 5; });
+  reg("Q02", "Q", "১০-ক্যান্ডেল নেট বুলিশ অনুপাত", "(বুল − বেয়ার)/১০", "OHLC", "dir", function (q) { var s = 0, j; for (j = q - 9; j <= q; j++) s += up(j); return s / 10; });
+  reg("Q03", "Q", "৩০-ক্যান্ডেল নেট বুলিশ অনুপাত", "(বুল − বেয়ার)/৩০", "OHLC", "dir", function (q) { var s = 0, j; for (j = q - 29; j <= q; j++) s += up(j); return s / 30; });
+  reg("Q04", "Q", "বডি-আকারের ঢাল (১০)", "রিগ্রেশন-ঢাল(|বডি|/ATR, ১০)", "OHLC, ATR", "ctx", function (q) { var a = []; for (var j = q - 9; j <= q; j++) a.push(Math.abs(c[j] - o[j]) / A[j]); return uSlope(a, 0, 9); });
+  reg("Q05", "Q", "মোমেন্টাম ত্বরণ", "(C−C₋₃)/ATR − (C₋₃−C₋₆)/ATR", "C, ATR", "dir", function (q) { return ((c[q] - c[q - 3]) - (c[q - 3] - c[q - 6])) / A[q] / 3; });
+  reg("Q06", "Q", "রেঞ্জ-সংকোচন", "গড় রেঞ্জ₅ ÷ গড় রেঞ্জ₂₀", "H, L", "ctx", function (q) { var a = uMean(g.R, q - 4, q), b = uMean(g.R, q - 19, q); return b > 0 ? a / b : NaN; });
+  reg("Q07", "Q", "ধারা-পরবর্তী উল্টোদিক (মিন-রিভার্সন)", "|ধারা| ≥ ৩ হলে −দিক, নইলে ০", "OHLC", "dir", function (q) { var d = up(q), r = 0, j; for (j = q; j >= 0 && up(j) === d && d !== 0; j--) r++; return r >= 3 ? -d : 0; });
+  reg("Q08", "Q", "৫-ক্যান্ডেল রিটার্নের উল্টো z", "−(C−C₋₅)/(ATR√৫) ÷ ২", "C, ATR", "dir", function (q) { return -(c[q] - c[q - 5]) / (A[q] * Math.sqrt(5)) / 2; });
+  reg("Q09", "Q", "২০-ক্যান্ডেল রেঞ্জে অবস্থান", "২×(C−min L₂₀)/(max H₂₀−min L₂₀) − ১", "HLC", "dir", function (q) { var hh = -Infinity, ll = Infinity, j; for (j = q - 19; j <= q; j++) { hh = Math.max(hh, h[j]); ll = Math.min(ll, l[j]); } return hh > ll ? 2 * (c[q] - ll) / (hh - ll) - 1 : 0; });
+  reg("Q10", "Q", "ক্যান্ডেল-আকার ও দিকের সহসম্পর্ক", "corr(|বডি|, দিক) ২০ ক্যান্ডেল × বর্তমান দিক", "OHLC", "dir", function (q) { var a = [], b = [], j; for (j = q - 19; j <= q; j++) { a.push(Math.abs(c[j] - o[j])); b.push(up(j)); } var r = uCorr(a, b, 0, 19); return isFinite(r) ? r * up(q) : 0; });
+  /* ---------- R: প্রাইস অ্যাকশন ---------- */
+  reg("R01", "R", "২০-ক্যান্ডেল ব্রেক", "C > আগের ২০ হাই → +১; C < আগের ২০ লো → −১", "HLC", "dir", function (q) { var hh = -Infinity, ll = Infinity, j; for (j = q - 20; j < q; j++) { hh = Math.max(hh, h[j]); ll = Math.min(ll, l[j]); } return c[q] > hh ? 1 : c[q] < ll ? -1 : 0; });
+  reg("R02", "R", "HH/LL গণনা (১০)", "(#নতুন-হাই − #নতুন-লো)/১০", "HL", "dir", function (q) { var s = 0, j; for (j = q - 9; j <= q; j++) { if (h[j] > h[j - 1]) s++; if (l[j] < l[j - 1]) s--; } return s / 10; });
+  reg("R03", "R", "ইনসাইড-বার ফ্ল্যাগ", "H<H₋₁ ∧ L>L₋₁ → ১", "HL", "ctx", function (q) { return h[q] < h[q - 1] && l[q] > l[q - 1] ? 1 : 0; });
+  reg("R04", "R", "আউটসাইড-বার দিক", "H>H₋₁ ∧ L<L₋₁ → ক্যান্ডেল-দিক", "OHLC", "dir", function (q) { return h[q] > h[q - 1] && l[q] < l[q - 1] ? up(q) : 0; });
+  reg("R05", "R", "পিন-বার", "রেঞ্জ ≥ ০.৮ ATR ∧ বডি ≤ ২৫% হলে (নিচের−উপরের উইক)/রেঞ্জ", "OHLC", "dir", function (q) { return g.rs[q] >= 0.8 && g.bp[q] <= 0.25 ? (g.LW[q] - g.UW[q]) / g.R[q] : 0; });
+  reg("R06", "R", "আগের হাই/লো-র বাইরে ক্লোজ", "C>H₋₁ → +১; C<L₋₁ → −১", "HLC", "dir", function (q) { return c[q] > h[q - 1] ? 1 : c[q] < l[q - 1] ? -1 : 0; });
+  var pv2 = uPivots(P, 2), psH = uPivSeries(pv2.H, n, 3), psL = uPivSeries(pv2.L, n, 3);
+  reg("R07", "R", "সুইং-ঢাল", "(শেষ সুইং-হাই − আগেরটা + শেষ সুইং-লো − আগেরটা)/(২ ATR), ছাঁটা", "HL পিভট (k=২, নিশ্চিত)", "dir", function (q) { var a = psH[q], b = psL[q]; if (a.length < 2 || b.length < 2) return NaN; return ((a[a.length - 1].p - a[a.length - 2].p) + (b[b.length - 1].p - b[b.length - 2].p)) / (2 * A[q]) / 2; });
+  reg("R08", "R", "৫০-ক্যান্ডেল রেঞ্জে অবস্থান", "২×(C−min L₅₀)/(max H₅₀−min L₅₀) − ১", "HLC", "ctx", function (q) { var hh = -Infinity, ll = Infinity, j; for (j = q - 49; j <= q; j++) { hh = Math.max(hh, h[j]); ll = Math.min(ll, l[j]); } return hh > ll ? 2 * (c[q] - ll) / (hh - ll) - 1 : NaN; });
+  /* ---------- V: ভলিউম (নতুন ফর্মুলা; OBV/CMF/MFI ইত্যাদি v23 ইন্ডিকেটরে আগেই আছে) ---------- */
+  reg("V01", "V", "সাইন-যুক্ত RVOL", "ক্যান্ডেল-দিক × min(RVOL,৩)/৩ (RVOL = v ÷ আগের ২০-র গড়)", "ভলিউম", "dir", function (q) { var r = g.rv[q]; return isFinite(r) ? up(q) * Math.min(r, 3) / 3 : NaN; });
+  reg("V02", "V", "ভলিউম–|রিটার্ন| সহসম্পর্ক (২০)", "corr(v, |ret|)", "ভলিউম, C", "ctx", function (q) { var a = [], b = [], j; for (j = q - 19; j <= q; j++) { a.push(v[j]); b.push(Math.abs(ret[j])); } return uCorr(a, b, 0, 19); });
+  reg("V03", "V", "শোষণ (absorption) প্রক্সি", "RVOL ≥ ১.৫ ∧ রেঞ্জ < ০.৮ ATR হলে −(আগের ৫-ক্যান্ডেল দিক)", "OHLCV", "dir", function (q) { var r = g.rv[q]; return isFinite(r) && r >= 1.5 && g.rs[q] < 0.8 ? -uSgn(c[q - 1] - c[q - 6]) : 0; });
+  reg("V04", "V", "আপ-ভলিউম অনুপাত (OHLC-ভিত্তিক)", "(Σv[বুলিশ] − Σv[বেয়ারিশ])/Σv, ১০ ক্যান্ডেল — আসল ডেল্টা নয়", "OHLCV", "dir", function (q) { var a = 0, b = 0, j; for (j = q - 9; j <= q; j++) { a += up(j) * v[j]; b += v[j]; } return b > 0 ? a / b : NaN; });
+  reg("V05", "V", "ভলিউম-ঢাল (২০)", "রিগ্রেশন-ঢাল(v/গড়, ২০)", "ভলিউম", "ctx", function (q) { var m = uMean(v, q - 19, q), a = [], j; if (!(m > 0)) return NaN; for (j = q - 19; j <= q; j++) a.push(v[j] / m); return uSlope(a, 0, 19); });
+  reg("V06", "V", "ভলিউম-ওজনযুক্ত ক্লোজ লোকেশন (১০)", "Σ v·(২cp−১)/Σ v", "OHLCV", "dir", function (q) { var a = 0, b = 0, j; for (j = q - 9; j <= q; j++) { a += v[j] * (2 * g.cp[j] - 1); b += v[j]; } return b > 0 ? a / b : NaN; });
+  reg("V07", "V", "ভলিউম ক্লাইম্যাক্স ফ্ল্যাগ", "RVOL ≥ ৩ → ১", "ভলিউম", "ctx", function (q) { var r = g.rv[q]; return isFinite(r) ? (r >= 3 ? 1 : 0) : NaN; });
+  /* ---------- OF: অর্ডার ফ্লো — ট্রেড-লেভেল ডেটা লাগে, নেই → বন্ধ ---------- */
+  var ofW = "আসল ট্রেড/অর্ডার-বুক ডেটা নেই (শুধু ক্যান্ডেল) — বন্ধ";
+  [["OF01", "কিউমুলেটিভ ভলিউম ডেল্টা (CVD)", "Σ(বায়ার-ইনিশিয়েটেড − সেলার-ইনিশিয়েটেড ভলিউম)"], ["OF02", "বিড/আস্ক ইমব্যালান্স", "(বিড-ডেপথ − আস্ক-ডেপথ)/(বিড+আস্ক)"], ["OF03", "ফুটপ্রিন্ট ইমব্যালান্স", "প্রাইস-লেভেল অনুযায়ী বায়ার/সেলার ভলিউম অনুপাত"], ["OF04", "ট্রেড-স্পিড/টেপ", "প্রতি সেকেন্ডে ট্রেড সংখ্যা"], ["OF05", "আইসবার্গ/অ্যাবজর্পশন (ট্রু)", "লেভেলে বারবার ফিল ও দাম না-সরা"], ["OF06", "লার্জ-ট্রেড ফ্লো", "বড় সাইজের ট্রেডের নেট দিক"]].forEach(function (x) { off(x[0], "OF", x[1], x[2], "ট্রেড-লেভেল ডেটা", ofW); });
+  /* ---------- Y: লিকুইডিটি ও স্টপ-হান্ট ---------- */
+  var dayKey = function (q) { return Math.floor(t[q] / 86400000); }, pdH = uNA(n), pdL = uNA(n), dh = {}, dl = {}, dp = null;
+  for (i = 0; i < n; i++) { var dk = dayKey(i); if (dp !== null && dk !== dp) { pdH[i] = dh[dp]; pdL[i] = dl[dp]; } else if (i > 0 && isFinite(pdH[i - 1]) && dk === dayKey(i - 1)) { pdH[i] = pdH[i - 1]; pdL[i] = pdL[i - 1]; } if (dp !== dk) dp = dk; dh[dk] = dh[dk] === undefined ? h[i] : Math.max(dh[dk], h[i]); dl[dk] = dl[dk] === undefined ? l[i] : Math.min(dl[dk], l[i]); }
+  reg("Y01", "Y", "২০-ক্যান্ডেল সুইপ-ও-ফেরত", "H > আগের ২০ হাই ∧ C ভেতরে → −১; L < আগের ২০ লো ∧ C ভেতরে → +১", "HLC", "dir", function (q) { var hh = -Infinity, ll = Infinity, j; for (j = q - 20; j < q; j++) { hh = Math.max(hh, h[j]); ll = Math.min(ll, l[j]); } return h[q] > hh && c[q] < hh ? -1 : l[q] < ll && c[q] > ll ? 1 : 0; });
+  reg("Y02", "Y", "সুইপ-গভীরতা", "(H − আগের ২০ হাই)/ATR বা −(আগের ২০ লো − L)/ATR, সুইপ হলে", "HLC, ATR", "dir", function (q) { var hh = -Infinity, ll = Infinity, j; for (j = q - 20; j < q; j++) { hh = Math.max(hh, h[j]); ll = Math.min(ll, l[j]); } return h[q] > hh && c[q] < hh ? -(h[q] - hh) / A[q] : l[q] < ll && c[q] > ll ? (ll - l[q]) / A[q] : 0; });
+  reg("Y03", "Y", "সমান হাই/লো ম্যাগনেট-অসামঞ্জস্য", "(শেষ ৫০-এ সমান-লো ক্লাস্টারের দূরত্ব − সমান-হাইয়ের দূরত্ব)/ATR (≤০.১ ATR-এ ২+ বার ছোঁয়া)", "HL, ATR", "dir", function (q) { var bestH = Infinity, bestL = Infinity, j, k2; for (j = q - 50; j < q - 1; j++) { var nh = 0, nl = 0; for (k2 = j + 1; k2 < q; k2++) { if (Math.abs(h[k2] - h[j]) <= 0.1 * A[q]) nh++; if (Math.abs(l[k2] - l[j]) <= 0.1 * A[q]) nl++; } if (nh >= 1 && h[j] > c[q]) bestH = Math.min(bestH, h[j] - c[q]); if (nl >= 1 && l[j] < c[q]) bestL = Math.min(bestL, c[q] - l[j]); } return isFinite(bestH) && isFinite(bestL) ? (bestL - bestH) / A[q] / 3 : 0; }, true);
+  reg("Y04", "Y", "আগের দিনের হাই/লো সুইপ", "H > PDH ∧ C < PDH → −১; L < PDL ∧ C > PDL → +১ (UTC দিন)", "HLC, সময়", "dir", function (q) { return isFinite(pdH[q]) ? (h[q] > pdH[q] && c[q] < pdH[q] ? -1 : l[q] < pdL[q] && c[q] > pdL[q] ? 1 : 0) : NaN; });
+  reg("Y05", "Y", "PDH/PDL-এর দূরত্ব-অসামঞ্জস্য", "(PDH − C − (C − PDL))/(PDH − PDL)", "HLC, সময়", "dir", function (q) { return isFinite(pdH[q]) && pdH[q] > pdL[q] ? ((pdH[q] - c[q]) - (c[q] - pdL[q])) / (pdH[q] - pdL[q]) : NaN; });
+  /* ---------- VP: ভলিউম প্রোফাইল (ক্যান্ডেল-ভলিউম রেঞ্জে সমানভাবে বণ্টিত — আনুমানিক, ট্রেড-লেভেল নয়) ---------- */
+  var VPW = 100, VPB = 24, vpPOC = uNA(n), vpVAH = uNA(n), vpVAL = uNA(n), vpSk = uNA(n), vpDen = uNA(n);
+  for (i = Math.max(st, VPW); i < n; i++) {
+    var lo0 = Infinity, hi0 = -Infinity, j2; for (j2 = i - VPW + 1; j2 <= i; j2++) { lo0 = Math.min(lo0, l[j2]); hi0 = Math.max(hi0, h[j2]); }
+    var bw = (hi0 - lo0) / VPB; if (!(bw > 0)) continue; var bins = new Array(VPB), b0; for (b0 = 0; b0 < VPB; b0++) bins[b0] = 0;
+    for (j2 = i - VPW + 1; j2 <= i; j2++) { var r0 = Math.max(0, Math.floor((l[j2] - lo0) / bw)), r1 = Math.min(VPB - 1, Math.floor((h[j2] - lo0) / bw)), cnt = r1 - r0 + 1; for (b0 = r0; b0 <= r1; b0++) bins[b0] += v[j2] / cnt; }
+    var tot = 0, pb = 0; for (b0 = 0; b0 < VPB; b0++) { tot += bins[b0]; if (bins[b0] > bins[pb]) pb = b0; }
+    var vaV = bins[pb], lo1 = pb, hi1 = pb; while (vaV < 0.7 * tot && (lo1 > 0 || hi1 < VPB - 1)) { var dn = lo1 > 0 ? bins[lo1 - 1] : -1, upv = hi1 < VPB - 1 ? bins[hi1 + 1] : -1; if (upv >= dn) { hi1++; vaV += bins[hi1]; } else { lo1--; vaV += bins[lo1]; } }
+    vpPOC[i] = lo0 + (pb + 0.5) * bw; vpVAH[i] = lo0 + (hi1 + 1) * bw; vpVAL[i] = lo0 + lo1 * bw;
+    var wm = 0, cum = 0, med = lo0; for (b0 = 0; b0 < VPB; b0++) { wm += bins[b0] * (lo0 + (b0 + 0.5) * bw); } wm /= tot; for (b0 = 0; b0 < VPB; b0++) { cum += bins[b0]; if (cum >= tot / 2) { med = lo0 + (b0 + 0.5) * bw; break; } }
+    vpSk[i] = (wm - med) / A[i]; var cb = Math.max(0, Math.min(VPB - 1, Math.floor((c[i] - lo0) / bw))); vpDen[i] = bins[cb] / (tot / VPB);
+  }
+  var arrFn = function (a) { return function (q) { return a[q]; }; };
+  reg("VP01", "VP", "দাম − POC (ATR-এককে)", "(C − POC)/ATR; POC = ১০০-ক্যান্ডেল প্রোফাইলের সর্বোচ্চ-ভলিউম স্তর", "OHLCV", "dir", function (q) { return isFinite(vpPOC[q]) ? (c[q] - vpPOC[q]) / A[q] / 4 : NaN; }, true);
+  reg("VP02", "VP", "ভ্যালু-এরিয়ায় অবস্থান", "২×(C−VAL)/(VAH−VAL) − ১ (৭০% ভলিউম-এরিয়া)", "OHLCV", "dir", function (q) { return isFinite(vpVAH[q]) && vpVAH[q] > vpVAL[q] ? 2 * (c[q] - vpVAL[q]) / (vpVAH[q] - vpVAL[q]) - 1 : NaN; }, true);
+  reg("VP03", "VP", "প্রোফাইল-স্কিউ", "(ভলিউম-ওজনযুক্ত গড় − মধ্যমা)/ATR", "OHLCV", "dir", function (q) { return vpSk[q]; }, true);
+  reg("VP04", "VP", "বর্তমান স্তরের ভলিউম-ঘনত্ব (HVN/LVN)", "বর্তমান বিনের ভলিউম ÷ গড় বিন", "OHLCV", "ctx", function (q) { return vpDen[q]; }, true);
+  reg("VP05", "VP", "ভ্যালু-এরিয়া প্রস্থ", "(VAH−VAL)/ATR", "OHLCV", "ctx", function (q) { return isFinite(vpVAH[q]) ? (vpVAH[q] - vpVAL[q]) / A[q] : NaN; }, true);
+  /* ---------- S: মার্কেট স্ট্রাকচার / SMC (নিজস্ব নিশ্চিত-পিভট ভিত্তিক) ---------- */
+  reg("S01", "S", "স্ট্রাকচার-অবস্থা (HH+HL / LH+LL)", "শেষ ২ সুইং-হাই ও ২ সুইং-লো তুলনা: HH∧HL → +১, LH∧LL → −১, নইলে ০", "HL পিভট", "dir", function (q) { var a = psH[q], b = psL[q]; if (a.length < 2 || b.length < 2) return NaN; var hh = a[a.length - 1].p > a[a.length - 2].p, hl = b[b.length - 1].p > b[b.length - 2].p; return hh && hl ? 1 : !hh && !hl ? -1 : 0; });
+  reg("S02", "S", "BOS/CHOCH (সর্বশেষ ৫ ক্যান্ডেল)", "C শেষ সুইং-হাই ছাড়ালে +১, শেষ সুইং-লো ভাঙলে −১ (শেষ ৫ বারে, ক্ষয়িষ্ণু ওজন)", "HLC পিভট", "dir", function (q) { var r = 0, j; for (j = q; j >= q - 4; j--) { var a = psH[j], b = psL[j]; if (!a.length || !b.length) continue; var sh = a[a.length - 1].p, sl = b[b.length - 1].p; if (c[j] > sh && c[j - 1] <= sh) { r = 1 - (q - j) * 0.2; break; } if (c[j] < sl && c[j - 1] >= sl) { r = -(1 - (q - j) * 0.2); break; } } return r; });
+  reg("S03", "S", "প্রিমিয়াম/ডিসকাউন্ট (সুইং-রেঞ্জ)", "−(২×(C−শেষ সুইং-লো)/(শেষ সুইং-হাই−শেষ সুইং-লো) − ১); ডিসকাউন্ট = +", "HL পিভট", "dir", function (q) { var a = psH[q], b = psL[q]; if (!a.length || !b.length) return NaN; var sh = a[a.length - 1].p, sl = b[b.length - 1].p; return sh > sl ? -(2 * (c[q] - sl) / (sh - sl) - 1) : NaN; });
+  reg("S04", "S", "সুইং হাই/লো-র দূরত্ব-অসামঞ্জস্য", "(শেষ সুইং-হাই − C − (C − শেষ সুইং-লো))/ATR ÷ ৪", "HL পিভট, ATR", "dir", function (q) { var a = psH[q], b = psL[q]; if (!a.length || !b.length) return NaN; return ((a[a.length - 1].p - c[q]) - (c[q] - b[b.length - 1].p)) / A[q] / 4; });
+  reg("S05", "S", "অপূর্ণ FVG ভারসাম্য (২০)", "(#অপূর্ণ বুলিশ FVG − #অপূর্ণ বেয়ারিশ FVG) শেষ ২০ ক্যান্ডেলে, ÷২", "HL (৩-ক্যান্ডেল গ্যাপ)", "dir", function (q) { var s = 0, j, m; for (j = q - 19; j <= q; j++) { if (j < 2) continue; if (l[j] > h[j - 2]) { var fl = false; for (m = j + 1; m <= q; m++) if (l[m] <= h[j - 2]) { fl = true; break; } if (!fl) s++; } if (h[j] < l[j - 2]) { var fl2 = false; for (m = j + 1; m <= q; m++) if (h[m] >= l[j - 2]) { fl2 = true; break; } if (!fl2) s--; } } return s / 2; });
+  reg("S06", "S", "সুইং-ভাঙার শক্তি", "(C − ভাঙা-সুইং-স্তর)/ATR, শেষ ৩ ক্যান্ডেলের বড়টা", "HLC পিভট, ATR", "dir", function (q) { var best = 0, j; for (j = q; j >= q - 2; j--) { var a = psH[j], b = psL[j]; if (!a.length || !b.length) continue; var sh = a[a.length - 1].p, sl = b[b.length - 1].p, x = c[j] > sh ? (c[j] - sh) / A[j] : c[j] < sl ? (c[j] - sl) / A[j] : 0; if (Math.abs(x) > Math.abs(best)) best = x; } return best / 2; });
+  /* ---------- B: ব্রেকআউট / রিটেস্ট / ফলস ব্রেক ---------- */
+  reg("B01", "B", "ডনচিয়ান-৫৫ ব্রেক", "C > আগের ৫৫ হাই → +১; < আগের ৫৫ লো → −১", "HLC", "dir", function (q) { if (q < 56) return NaN; var hh = -Infinity, ll = Infinity, j; for (j = q - 55; j < q; j++) { hh = Math.max(hh, h[j]); ll = Math.min(ll, l[j]); } return c[q] > hh ? 1 : c[q] < ll ? -1 : 0; });
+  var bw20 = uNA(n); for (i = 20; i < n; i++) { bw20[i] = (P.bbu[i] - P.bbl[i]) / P.bbm[i]; }
+  reg("B02", "B", "BB-স্কুইজ রিলিজ", "ব্যান্ডউইডথ ১০০-ক্যান্ডেল পার্সেন্টাইল ≤ ২০ (শেষ ৫-এ) ∧ C ব্যান্ডের বাইরে → দিক", "BB, C", "dir", function (q) { if (q < 120) return NaN; var cnt = 0, lowRank = false, j, m; for (j = q - 4; j <= q; j++) { cnt = 0; for (m = j - 99; m < j; m++) if (bw20[m] <= bw20[j]) cnt++; if (cnt / 99 <= 0.2) lowRank = true; } return lowRank ? (c[q] > P.bbu[q] ? 1 : c[q] < P.bbl[q] ? -1 : 0) : 0; }, true);
+  reg("B03", "B", "ভলিউম-সহ ২০-ব্রেক", "২০-ব্রেক ∧ RVOL ≥ ১.৫ → দিক", "HLCV", "dir", function (q) { var hh = -Infinity, ll = Infinity, j; for (j = q - 20; j < q; j++) { hh = Math.max(hh, h[j]); ll = Math.min(ll, l[j]); } var r = g.rv[q]; return isFinite(r) && r >= 1.5 ? (c[q] > hh ? 1 : c[q] < ll ? -1 : 0) : 0; });
+  reg("B04", "B", "ব্রেকআউট-রিটেস্ট হোল্ড", "শেষ ৬-এ ২০-হাই ভেঙে দাম স্তরের ০.৩ ATR-এ ফিরে C স্তরের উপরে → +১; লো-র ক্ষেত্রে −১", "HLC, ATR", "dir", function (q) { var j, m; for (j = q - 6; j < q; j++) { var hh = -Infinity, ll = Infinity; for (m = j - 20; m < j; m++) { hh = Math.max(hh, h[m]); ll = Math.min(ll, l[m]); } if (c[j] > hh && l[q] <= hh + 0.3 * A[q] && c[q] > hh) return 1; if (c[j] < ll && h[q] >= ll - 0.3 * A[q] && c[q] < ll) return -1; } return 0; });
+  reg("B05", "B", "ব্যর্থ ব্রেক (ফলস ব্রেক)", "শেষ ৩-এ ২০-হাই ভেঙে C আবার নিচে ফিরলে −১; ২০-লো ভেঙে ফিরলে +১", "HLC", "dir", function (q) { var j, m; for (j = q - 3; j < q; j++) { var hh = -Infinity, ll = Infinity; for (m = j - 20; m < j; m++) { hh = Math.max(hh, h[m]); ll = Math.min(ll, l[m]); } if (c[j] > hh && c[q] < hh) return -1; if (c[j] < ll && c[q] > ll) return 1; } return 0; });
+  /* ---------- D: ডায়নামিক সাপোর্ট-রেজিস্ট্যান্স ---------- */
+  reg("D01", "D", "EMA21 থেকে দূরত্ব (ATR)", "−(C − EMA21)/ATR ÷ ৩ (মিন-রিভার্সন প্রস্তাব)", "C, EMA21, ATR", "dir", function (q) { return -(c[q] - P.e21[q]) / A[q] / 3; });
+  var avwap = uNA(n), cumPV = 0, cumV = 0, pdk = null; for (i = 0; i < n; i++) { var dk2 = dayKey(i); if (dk2 !== pdk) { cumPV = 0; cumV = 0; pdk = dk2; } var tp = (h[i] + l[i] + c[i]) / 3; cumPV += tp * v[i]; cumV += v[i]; avwap[i] = cumV > 0 ? cumPV / cumV : NaN; }
+  reg("D02", "D", "দিনের-অ্যাঙ্কর্ড VWAP থেকে দূরত্ব", "−(C − VWAP_দিন)/ATR ÷ ৩ (UTC দিনের শুরু থেকে)", "HLCV, সময়", "dir", function (q) { return -(c[q] - avwap[q]) / A[q] / 3; });
+  var pvP = uNA(n), pvR1 = uNA(n), pvS1 = uNA(n); for (i = 0; i < n; i++) { if (isFinite(pdH[i])) { var cl0 = NaN, j3; for (j3 = i - 1; j3 >= 0 && dayKey(j3) === dayKey(i); j3--); if (j3 >= 0) { cl0 = c[j3]; var pp = (pdH[i] + pdL[i] + cl0) / 3; pvP[i] = pp; pvR1[i] = 2 * pp - pdL[i]; pvS1[i] = 2 * pp - pdH[i]; } } }
+  reg("D03", "D", "আগের দিনের পিভট-সেটে অবস্থান", "(C − PP)/(R1 − S1) × ২, ছাঁটা (UTC-দিন ক্লাসিক পিভট)", "HLC, সময়", "dir", function (q) { return isFinite(pvP[q]) && pvR1[q] > pvS1[q] ? (c[q] - pvP[q]) / (pvR1[q] - pvS1[q]) * 2 : NaN; });
+  reg("D04", "D", "৫০-ক্যান্ডেল মধ্যমা থেকে দূরত্ব", "−(C − মধ্যমা₅₀)/ATR ÷ ৪", "C, ATR", "dir", function (q) { var a = c.slice(q - 49, q + 1).sort(function (x, y) { return x - y; }); return -(c[q] - (a[24] + a[25]) / 2) / A[q] / 4; });
+  reg("D05", "D", "EMA50 ও EMA200-এর মধ্যে অবস্থান", "২×(C−min(E50,E200))/|E50−E200| − ১, ছাঁটা", "C, EMA", "dir", function (q) { var lo = Math.min(P.e50[q], P.e200[q]), hi = Math.max(P.e50[q], P.e200[q]); return hi > lo ? uClip(2 * (c[q] - lo) / (hi - lo) - 1) : NaN; });
+  /* ---------- T: ট্রেন্ড (নতুন ফর্মুলা) ---------- */
+  var e100 = emaA(c, 100);
+  reg("T01", "T", "EMA-রিবন সারিবদ্ধতা", "[সাইন(E9−E21)+সাইন(E21−E50)+সাইন(E50−E100)] ÷ ৩", "C", "dir", function (q) { return (uSgn(P.e9[q] - P.e21[q]) + uSgn(P.e21[q] - P.e50[q]) + uSgn(P.e50[q] - e100[q])) / 3; });
+  reg("T02", "T", "R²-ভারযুক্ত রিগ্রেশন-ঢাল (৫০)", "ঢাল(C,৫০)/ATR × R² × ৫০ ÷ ৪", "C, ATR", "dir", function (q) { var a = c.slice(q - 49, q + 1), sl = uSlope(a, 0, 49), m = uMean(a, 0, 49), sst = 0, sse = 0, j, b0 = m - sl * 24.5; for (j = 0; j < 50; j++) { sst += (a[j] - m) * (a[j] - m); sse += (a[j] - (b0 + sl * j)) * (a[j] - (b0 + sl * j)); } var r2 = sst > 0 ? 1 - sse / sst : 0; return sl * 50 / A[q] * r2 / 4; });
+  reg("T03", "T", "কাউফম্যান এফিসিয়েন্সি-রেশিও × দিক", "|C−C₋₁₀|/Σ|ΔC| × সাইন(C−C₋₁₀)", "C", "dir", function (q) { var s = 0, j; for (j = q - 9; j <= q; j++) s += Math.abs(c[j] - c[j - 1]); return s > 0 ? Math.abs(c[q] - c[q - 10]) / s * uSgn(c[q] - c[q - 10]) : 0; });
+  reg("T04", "T", "ট্রেন্ডের বয়স (EMA21/50 ক্রসের পর)", "শেষ ক্রসের পর ক্যান্ডেল সংখ্যা ÷ ১০০ (সর্বোচ্চ ১)", "EMA", "ctx", function (q) { var j; for (j = q; j > 0 && j > q - 100; j--) if ((P.e21[j] > P.e50[j]) !== (P.e21[j - 1] > P.e50[j - 1])) break; return Math.min(1, (q - j) / 100); });
+  reg("T05", "T", "EMA21-ঢালের ত্বরণ", "(ΔEMA21 − ΔEMA21₋₃)/ATR", "EMA21, ATR", "dir", function (q) { return ((P.e21[q] - P.e21[q - 1]) - (P.e21[q - 3] - P.e21[q - 4])) / A[q] * 3; });
+  reg("T06", "T", "হার্স্ট এক্সপোনেন্ট (R/S, ৬৪)", "লগ(R/S)/লগ(n) ওপর রিগ্রেশন; >০.৫ ট্রেন্ড, <০.৫ মিন-রিভার্সন", "লগ-রিটার্ন", "ctx", function (q) { var xs = [], ys = [], sz; for (sz = 8; sz <= 64; sz *= 2) { var nb = Math.floor(64 / sz), rsum = 0, b2; for (b2 = 0; b2 < nb; b2++) { var s0 = q - 63 + b2 * sz, mm = uMean(lr, s0, s0 + sz - 1), cum = 0, mx = -Infinity, mn = Infinity, j; for (j = s0; j < s0 + sz; j++) { cum += lr[j] - mm; mx = Math.max(mx, cum); mn = Math.min(mn, cum); } var sd0 = uSd(lr, s0, s0 + sz - 1); if (sd0 > 0) rsum += (mx - mn) / sd0; } if (rsum > 0) { xs.push(Math.log(sz)); ys.push(Math.log(rsum / nb)); } } return xs.length >= 3 ? uSlope(ys.map(function (y, j) { return y; }), 0, ys.length - 1) / (xs[1] - xs[0]) : NaN; }, true);
+  reg("T07", "T", "ডনচিয়ান-৫৫ মধ্যরেখায় অবস্থান", "(C − (maxH₅₅+minL₅₅)/2)/ATR ÷ ৪", "HLC, ATR", "dir", function (q) { var hh = -Infinity, ll = Infinity, j; for (j = q - 54; j <= q; j++) { hh = Math.max(hh, h[j]); ll = Math.min(ll, l[j]); } return (c[q] - (hh + ll) / 2) / A[q] / 4; });
+  /* ---------- M: মোমেন্টাম (নতুন ফর্মুলা) ---------- */
+  var rsiC = uNA(n); for (i = 0; i < n; i++) rsiC[i] = P.rsi[i];
+  reg("M01", "M", "RSI-এর পরিবর্তন-হার", "RSI − RSI₋₃ ÷ ২০", "RSI14", "dir", function (q) { return (P.rsi[q] - P.rsi[q - 3]) / 20; });
+  reg("M02", "M", "কনরস RSI (মিন-রিভার্সন)", "−(RSI₃ + RSI(স্ট্রিক,২) + পার্সেন্টাইল-র‍্যাঙ্ক ROC₁)/৩ কেন্দ্রীকৃত ÷ ৫০", "C", "dir", function (q) { function rsiN(a, nn) { var g0 = 0, l0 = 0, j; for (j = a.length - nn; j < a.length; j++) { var d = a[j] - a[j - 1]; if (d > 0) g0 += d; else l0 -= d; } return g0 + l0 > 0 ? 100 * g0 / (g0 + l0) : 50; } var cs = c.slice(q - 20, q + 1), stk = [0], j; for (j = 1; j < cs.length; j++) stk.push(cs[j] > cs[j - 1] ? (stk[j - 1] > 0 ? stk[j - 1] + 1 : 1) : cs[j] < cs[j - 1] ? (stk[j - 1] < 0 ? stk[j - 1] - 1 : -1) : 0); var rk = 0, m1 = (c[q] - c[q - 1]) / c[q - 1]; for (j = q - 100; j < q; j++) if ((c[j] - c[j - 1]) / c[j - 1] < m1) rk++; return -((rsiN(cs, 3) + rsiN(stk, 2) + rk) / 3 - 50) / 50; }, true);
+  reg("M03", "M", "ROC-পার্সেন্টাইল (২০ বনাম ২০০)", "ROC₂₀-এর শেষ ২০০-এ র‍্যাঙ্ক ×২−১", "C", "dir", function (q) { var r0 = (c[q] - c[q - 20]) / c[q - 20], rk = 0, tot = 0, j; for (j = q - 199; j < q; j++) { if (j < 20) continue; tot++; if ((c[j] - c[j - 20]) / c[j - 20] < r0) rk++; } return tot ? 2 * rk / tot - 1 : NaN; }, true);
+  reg("M04", "M", "স্কুইজ-মোমেন্টাম (লেজি বিয়ার)", "রিগ্রেশন-ঢাল(C − (গড়(Donchian২০ মধ্য, SMA২০))) ২০ বারে ÷ ATR × ২০ ÷ ৪", "HLC", "dir", function (q) { var a = [], j; for (j = q - 19; j <= q; j++) { var hh = -Infinity, ll = Infinity, m; for (m = j - 19; m <= j; m++) { hh = Math.max(hh, h[m]); ll = Math.min(ll, l[m]); } a.push(c[j] - ((hh + ll) / 2 + uMean(c, j - 19, j)) / 2); } return uSlope(a, 0, 19) * 20 / A[q] / 4; }, true);
+  reg("M05", "M", "PGO (প্রিটি গুড অসিলেটর)", "(C − SMA₂₁)/EMA₂₁(TR) ÷ ৪", "HLC", "dir", function (q) { return (c[q] - uMean(c, q - 20, q)) / A[q] / 4; });
+  reg("M06", "M", "কিউস্টিক (৮)", "গড়(C−O, ৮)/ATR × ২", "OHLC", "dir", function (q) { var s = 0, j; for (j = q - 7; j <= q; j++) s += c[j] - o[j]; return s / 8 / A[q] * 2; });
+  /* ---------- G: ডাইভারজেন্স (নিশ্চিত পিভটে, শেষ ৫ ক্যান্ডেলে সক্রিয়) ---------- */
+  var obv = uNA(n), ob0 = 0; for (i = 0; i < n; i++) { ob0 += i ? (c[i] > c[i - 1] ? v[i] : c[i] < c[i - 1] ? -v[i] : 0) : 0; obv[i] = ob0; }
+  function divFeat(osc) {
+    return function (q) {
+      var j2; for (j2 = q; j2 >= q - 4; j2--) { var a = psH[j2], b = psL[j2]; if (a.length >= 2) { var p1 = a[a.length - 2], p2 = a[a.length - 1]; if (p2.conf === j2 && p2.p > p1.p && isFinite(osc[p2.j]) && isFinite(osc[p1.j]) && osc[p2.j] < osc[p1.j]) return -(1 - (q - j2) * 0.15); } if (b.length >= 2) { var q1 = b[b.length - 2], q2 = b[b.length - 1]; if (q2.conf === j2 && q2.p < q1.p && isFinite(osc[q2.j]) && isFinite(osc[q1.j]) && osc[q2.j] > osc[q1.j]) return 1 - (q - j2) * 0.15; } } return 0;
+    };
+  }
+  var mfi2 = uNA(n); for (i = 14; i < n; i++) { var pos = 0, neg = 0, jj; for (jj = i - 13; jj <= i; jj++) { var tp1 = (h[jj] + l[jj] + c[jj]) / 3, tp0 = (h[jj - 1] + l[jj - 1] + c[jj - 1]) / 3; if (tp1 > tp0) pos += tp1 * v[jj]; else if (tp1 < tp0) neg += tp1 * v[jj]; } mfi2[i] = pos + neg > 0 ? 100 * pos / (pos + neg) : 50; }
+  var cci2 = uNA(n); for (i = 20; i < n; i++) { var tps = [], jj2; for (jj2 = i - 19; jj2 <= i; jj2++) tps.push((h[jj2] + l[jj2] + c[jj2]) / 3); var mt = uMean(tps, 0, 19), md = 0; tps.forEach(function (x) { md += Math.abs(x - mt); }); md /= 20; cci2[i] = md > 0 ? (tps[19] - mt) / (0.015 * md) : 0; }
+  reg("G01", "G", "RSI ডাইভারজেন্স", "নিশ্চিত সুইং-হাই HH ∧ RSI LH → −; সুইং-লো LL ∧ RSI HL → +; ক্ষয়িষ্ণু", "C, RSI14 পিভট", "dir", divFeat(P.rsi));
+  reg("G02", "G", "MACD-হিস্টোগ্রাম ডাইভারজেন্স", "একই নিয়ম, MACD হিস্ট দিয়ে", "C, MACD", "dir", divFeat(P.hist));
+  reg("G03", "G", "OBV ডাইভারজেন্স", "একই নিয়ম, OBV দিয়ে", "C, ভলিউম", "dir", divFeat(obv));
+  reg("G04", "G", "MFI ডাইভারজেন্স", "একই নিয়ম, MFI(১৪, নিজস্ব) দিয়ে", "HLCV", "dir", divFeat(mfi2));
+  reg("G05", "G", "CCI ডাইভারজেন্স", "একই নিয়ম, CCI(২০, নিজস্ব) দিয়ে", "HLC", "dir", divFeat(cci2));
+  return { F: F, st: st, ret: ret, lr: lr, psH: psH, psL: psL, pdH: pdH, pdL: pdL, vp: { poc: vpPOC, vah: vpVAH, val: vpVAL }, e100: e100, reg: reg, regArr: regArr, off: off, up: up, dayKey: dayKey };
+}
+
+/* ================= ULT — ফিচার রেজিস্ট্রি (ক্যাটাগরি ১৪–২৪) + ML ================= */
+function uSolve(Am, b) {                                        // গাউসিয়ান এলিমিনেশন (ছোট ম্যাট্রিক্স)
+  var n = b.length, i, j, k, M = Am.map(function (r, ri) { return r.concat([b[ri]]); });
+  for (i = 0; i < n; i++) { var pv = i; for (j = i + 1; j < n; j++) if (Math.abs(M[j][i]) > Math.abs(M[pv][i])) pv = j; var tmp = M[i]; M[i] = M[pv]; M[pv] = tmp; if (Math.abs(M[i][i]) < 1e-12) return null; for (j = i + 1; j < n; j++) { var f = M[j][i] / M[i][i]; for (k = i; k <= n; k++) M[j][k] -= f * M[i][k]; } }
+  var x = new Array(n); for (i = n - 1; i >= 0; i--) { var s = M[i][n]; for (j = i + 1; j < n; j++) s -= M[i][j] * x[j]; x[i] = s / M[i][i]; } return x;
+}
+function uSig(z) { return 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z)))); }
+function ultBuild2(P, IND, M, g, X) {
+  var n = P.n, o = P.o, h = P.h, l = P.l, c = P.c, v = P.v, t = P.t, A = g.A, F = X.F, reg = X.reg, regArr = X.regArr, off = X.off, ret = X.ret, lr = X.lr, i, j, k, psH = X.psH, psL = X.psL, up = X.up, st = X.st;
+  var tfms = 0, dts = []; for (i = Math.max(1, n - 50); i < n; i++) dts.push(t[i] - t[i - 1]); dts.sort(function (a, b) { return a - b; }); tfms = dts[Math.floor(dts.length / 2)] || 60000;
+  /* ---------- X: ভোলাটিলিটি ও পরিসংখ্যান ---------- */
+  var ln2 = Math.log(2);
+  reg("X01", "X", "পার্কিনসন σ (২০)", "√[ Σ ln(H/L)² / (৪ ln২ · ২০) ]", "H, L", "ctx", function (q) { var s = 0, m; for (m = q - 19; m <= q; m++) s += Math.pow(Math.log(h[m] / l[m]), 2); return Math.sqrt(s / (4 * ln2 * 20)); });
+  reg("X02", "X", "গারম্যান–ক্লাস σ (২০)", "√[ গড়(০.৫ ln(H/L)² − (২ln২−১) ln(C/O)²) ]", "OHLC", "ctx", function (q) { var s = 0, m; for (m = q - 19; m <= q; m++) s += 0.5 * Math.pow(Math.log(h[m] / l[m]), 2) - (2 * ln2 - 1) * Math.pow(Math.log(c[m] / o[m]), 2); return Math.sqrt(Math.max(0, s / 20)); });
+  reg("X03", "X", "রজার্স–স্যাটচেল σ (২০)", "√[ গড়(ln(H/C)ln(H/O) + ln(L/C)ln(L/O)) ]", "OHLC", "ctx", function (q) { var s = 0, m; for (m = q - 19; m <= q; m++) s += Math.log(h[m] / c[m]) * Math.log(h[m] / o[m]) + Math.log(l[m] / c[m]) * Math.log(l[m] / o[m]); return Math.sqrt(Math.max(0, s / 20)); });
+  reg("X04", "X", "রিয়ালাইজড σ (২০)", "sd(ln(C/C₋₁), ২০)", "C", "ctx", function (q) { return uSd(lr, q - 19, q); });
+  reg("X05", "X", "অস্থিরতা-অনুপাত (৫ বনাম ৩০)", "গড়(লগ-রেঞ্জ², ৫)^½ ÷ গড়(লগ-রেঞ্জ², ৩০)^½", "H, L", "ctx", function (q) { var a = 0, b = 0, m; for (m = q - 29; m <= q; m++) { var x = Math.pow(Math.log(h[m] / l[m]), 2); b += x; if (m > q - 5) a += x; } return b > 0 ? Math.sqrt(a / 5) / Math.sqrt(b / 30) : NaN; });
+  reg("X06", "X", "রিটার্নের স্কিউনেস (২০)", "৩য় কেন্দ্রীয় মোমেন্ট ÷ σ³", "C", "ctx", function (q) { var m0 = uMean(lr, q - 19, q), s0 = uSd(lr, q - 19, q), s3 = 0, m; if (!(s0 > 0)) return NaN; for (m = q - 19; m <= q; m++) s3 += Math.pow((lr[m] - m0) / s0, 3); return s3 / 20; });
+  reg("X07", "X", "এক্সেস কার্টোসিস (২০)", "৪র্থ কেন্দ্রীয় মোমেন্ট ÷ σ⁴ − ৩", "C", "ctx", function (q) { var m0 = uMean(lr, q - 19, q), s0 = uSd(lr, q - 19, q), s4 = 0, m; if (!(s0 > 0)) return NaN; for (m = q - 19; m <= q; m++) s4 += Math.pow((lr[m] - m0) / s0, 4); return s4 / 20 - 3; });
+  reg("X08", "X", "রিটার্ন অটোকোরিলেশন (ল্যাগ-১) × শেষ দিক", "corr(r_t, r_{t-1}) ৫০ বারে × সাইন(শেষ রিটার্ন)", "C", "dir", function (q) { var a = [], b = [], m; for (m = q - 49; m <= q; m++) { a.push(lr[m]); b.push(lr[m - 1]); } var r = uCorr(a, b, 0, 49); return isFinite(r) ? r * uSgn(lr[q]) * 3 : NaN; });
+  reg("X09", "X", "ভ্যারিয়েন্স-রেশিও VR(২) (৬০)", "Var(২-ক্যান্ডেল রিটার্ন) ÷ (২·Var(১-ক্যান্ডেল))", "C", "ctx", function (q) { var a = [], m; for (m = q - 59; m <= q; m++) a.push(lr[m]); var v1 = uSd(a, 0, 59), r2 = [], z; for (z = 1; z < 60; z++) r2.push(a[z] + a[z - 1]); var v2 = uSd(r2, 0, r2.length - 1); return v1 > 0 ? v2 * v2 / (2 * v1 * v1) : NaN; });
+  reg("X10", "X", "ATR% পার্সেন্টাইল (২০০)", "বর্তমান ATR/C-র শেষ ২০০-এ র‍্যাঙ্ক", "ATR", "ctx", function (q) { var r = 0, tot = 0, m, now = A[q] / c[q]; for (m = q - 199; m < q; m++) { if (m < 0) continue; tot++; if (A[m] / c[m] <= now) r++; } return tot ? r / tot : NaN; });
+  reg("X11", "X", "অস্থিরতার অস্থিরতা (৫০)", "sd(ATR/C, ৫০) ÷ mean(ATR/C, ৫০)", "ATR", "ctx", function (q) { var a = [], m; for (m = q - 49; m <= q; m++) a.push(A[m] / c[m]); return uSd(a, 0, 49) / uMean(a, 0, 49); });
+  reg("X12", "X", "রিটার্ন z-স্কোর (মিন-রিভার্সন)", "−ret/sd₂₀ ÷ ৩", "C", "dir", function (q) { var s0 = uSd(lr, q - 20, q - 1); return s0 > 0 ? -lr[q] / s0 / 3 : NaN; });
+  reg("X13", "X", "সেমি-ভ্যারিয়েন্স অসামঞ্জস্য (২০)", "(Σr⁺² − Σr⁻²)/(Σr⁺² + Σr⁻²)", "C", "dir", function (q) { var a = 0, b = 0, m; for (m = q - 19; m <= q; m++) { if (lr[m] > 0) a += lr[m] * lr[m]; else b += lr[m] * lr[m]; } return a + b > 0 ? (a - b) / (a + b) : NaN; });
+  /* ---------- W: উইকফ ---------- */
+  reg("W01", "W", "রেঞ্জ-ফেজ অ্যাকিউমুলেশন/ডিস্ট্রিবিউশন", "ADX<২০ ∧ BB-প্রস্থ পার্সেন্টাইল ≤ ৪০ হলে সাইন(OBV-ঢাল ৩০)", "ADX, BB, OBV", "dir", function (q) { if (!(P.adx[q] < 20)) return 0; var bwq = (P.bbu[q] - P.bbl[q]) / P.bbm[q], r = 0, m; for (m = q - 99; m < q; m++) if ((P.bbu[m] - P.bbl[m]) / P.bbm[m] <= bwq) r++; if (r / 99 > 0.4) return 0; var a = [], z; for (z = q - 29; z <= q; z++) a.push(v[z] * (c[z] > c[z - 1] ? 1 : c[z] < c[z - 1] ? -1 : 0)); var cum = 0, cs = a.map(function (x) { cum += x; return cum; }); return uSgn(uSlope(cs, 0, 29)); }, true);
+  reg("W02", "W", "এফর্ট বনাম রেজাল্ট (৫)", "Σ RVOL₅ ≥ ৮ ∧ |নেট চলন| < ১ ATR হলে −সাইন(আগের ২০-ক্যান্ডেল ট্রেন্ড) (শোষণ)", "OHLCV", "dir", function (q) { var s = 0, m; for (m = q - 4; m <= q; m++) s += isFinite(g.rv[m]) ? g.rv[m] : 1; return s >= 8 && Math.abs(c[q] - c[q - 5]) < A[q] ? -uSgn(c[q - 5] - c[q - 25]) : 0; });
+  reg("W03", "W", "স্ট্রেংথ/উইকনেস সাইন (SOS/SOW)", "২০-রেঞ্জ ভেঙে বডি ≥ ৬০% ∧ RVOL ≥ ১.৫ → দিক", "OHLCV", "dir", function (q) { var hh = -Infinity, ll = Infinity, m; for (m = q - 20; m < q; m++) { hh = Math.max(hh, h[m]); ll = Math.min(ll, l[m]); } var r = g.rv[q]; return isFinite(r) && r >= 1.5 && g.bp[q] >= 0.6 ? (c[q] > hh ? 1 : c[q] < ll ? -1 : 0) : 0; });
+  /* ---------- F: ফিবোনাচি ---------- */
+  function leg(q) { var a = psH[q], b = psL[q]; if (!a.length || !b.length) return null; var H = a[a.length - 1], Lw = b[b.length - 1]; if (H.p <= Lw.p) return null; var upleg = H.conf > Lw.conf ? true : false; return { H: H, L: Lw, upleg: upleg, rng: H.p - Lw.p, retr: upleg ? (H.p - c[q]) / (H.p - Lw.p) : (c[q] - Lw.p) / (H.p - Lw.p) }; }
+  reg("F01", "F", "শেষ সুইং-লেগে রিট্রেসমেন্ট অনুপাত", "আপ-লেগ: (H−C)/(H−L); ডাউন-লেগ: (C−L)/(H−L)", "HL পিভট, C", "ctx", function (q) { var L0 = leg(q); return L0 ? L0.retr : NaN; });
+  reg("F02", "F", "নিকটতম ফিব-স্তরের দূরত্ব", "min|retr − {০.৩৮২, ০.৫, ০.৬১৮}|", "HL পিভট", "ctx", function (q) { var L0 = leg(q); return L0 ? Math.min(Math.abs(L0.retr - 0.382), Math.abs(L0.retr - 0.5), Math.abs(L0.retr - 0.618)) : NaN; });
+  reg("F03", "F", "গোল্ডেন-পকেট প্রতিক্রিয়া", "retr ∈ [০.৫, ০.৬১৮] ∧ আপ-লেগ → +১; ডাউন-লেগ → −১", "HL পিভট", "dir", function (q) { var L0 = leg(q); return L0 && L0.retr >= 0.5 && L0.retr <= 0.618 ? (L0.upleg ? 1 : -1) : 0; });
+  reg("F04", "F", "ফিব-এক্সটেনশন অগ্রগতি", "লেগের পর C সুইং-প্রান্ত ছাড়ালে (C−প্রান্ত)/লেগ-দৈর্ঘ্য (১.২৭২/১.৬১৮ লক্ষ্যে), ছাঁটা", "HL পিভট", "dir", function (q) { var L0 = leg(q); if (!L0) return NaN; if (L0.upleg && c[q] > L0.H.p) return Math.min(1, (c[q] - L0.H.p) / L0.rng * 2); if (!L0.upleg && c[q] < L0.L.p) return -Math.min(1, (L0.L.p - c[q]) / L0.rng * 2); return 0; });
+  reg("F05", "F", "লেগ/রিট্রেস সময়-অনুপাত", "(শেষ পিভটের পর ক্যান্ডেল) ÷ (আগের লেগের ক্যান্ডেল)", "HL পিভট", "ctx", function (q) { var L0 = leg(q); if (!L0) return NaN; var lastC = Math.max(L0.H.conf, L0.L.conf), legB = Math.abs(L0.H.j - L0.L.j); return legB > 0 ? (q - lastC + 2) / legB : NaN; });
+  /* ---------- E: সাইকেল / এলিয়ট (হিউরিস্টিক) ---------- */
+  reg("E01", "E", "প্রভাবশালী সাইকেল-পিরিয়ড (ACF)", "ডিট্রেন্ডেড দাম (C − SMA₂₀)-এর ১২৮-ক্যান্ডেল অটোকোরিলেশনের সর্বোচ্চ লোকাল-শীর্ষ (পিরিয়ড ৮–৪৮)", "C", "ctx", function (q) { var d = [], m; for (m = q - 127; m <= q; m++) d.push(c[m] - uMean(c, m - 19, m)); var best = -1, bp2 = NaN, lag; for (lag = 8; lag <= 48; lag++) { var r = uCorr(d.slice(0, 128 - lag), d.slice(lag), 0, 127 - lag); if (isFinite(r) && r > best) { best = r; bp2 = lag; } } return bp2; }, true);
+  reg("E02", "E", "সাইন-ফিট এক্সট্রাপোলেশন", "প্রভাবশালী পিরিয়ড T-তে শেষ ২T ক্যান্ডেলে a·sin+b·cos+m ফিট; (পরের−শেষ ফিটেড)/ATR", "C", "dir", function (q) { var T = F.filter(function (f) { return f.id === "E01"; })[0].arr[q]; if (!isFinite(T)) return NaN; var N = Math.min(2 * T, q), s0 = q - N + 1, sS = 0, sC = 0, sSS = 0, sCC = 0, sSC = 0, sy = 0, sys = 0, syc = 0, m; for (m = 0; m < N; m++) { var ph = 2 * Math.PI * m / T, sn = Math.sin(ph), cs = Math.cos(ph), y = c[s0 + m]; sS += sn; sC += cs; sSS += sn * sn; sCC += cs * cs; sSC += sn * cs; sy += y; sys += y * sn; syc += y * cs; } var sol = uSolve([[N, sS, sC], [sS, sSS, sSC], [sC, sSC, sCC]], [sy, sys, syc]); if (!sol) return NaN; function fit(mm) { var ph = 2 * Math.PI * mm / T; return sol[0] + sol[1] * Math.sin(ph) + sol[2] * Math.cos(ph); } return (fit(N) - fit(N - 1)) / A[q] * 2; }, true);
+  var pvAll = []; (function () { var a = X.psH.length; })();
+  reg("E03", "E", "৫-ওয়েভ ইমপাল্স সমাপ্তি (হিউরিস্টিক)", "শেষ ৬ নিশ্চিত পিভটে ইমপাল্স-নিয়ম (ওয়েভ২ শুরু ভাঙে না; ওয়েভ৩ সবচেয়ে ছোট নয়; ওয়েভ৪ ওয়েভ১-এ ঢোকে না) ∧ শেষ ৫ বারে নিশ্চিত → −০.৫×দিক (সংশোধন প্রত্যাশিত)", "HL পিভট", "dir", function (q) {
+    var seq = [], a = psH[q], b = psL[q]; a.forEach(function (x) { seq.push({ j: x.j, p: x.p, t: "H", conf: x.conf }); }); b.forEach(function (x) { seq.push({ j: x.j, p: x.p, t: "L", conf: x.conf }); }); seq.sort(function (x, y) { return x.j - y.j; });
+    var alt = [], m; for (m = 0; m < seq.length; m++) { if (!alt.length || alt[alt.length - 1].t !== seq[m].t) alt.push(seq[m]); }
+    if (alt.length < 6) return 0; var p = alt.slice(-6); if (q - p[5].conf > 5) return 0;
+    if (p[0].t === "L") { var w1 = p[1].p - p[0].p, w3 = p[3].p - p[2].p, w5 = p[5].p - p[4].p; if (w1 > 0 && w3 > 0 && w5 > 0 && p[2].p > p[0].p && !(w3 < w1 && w3 < w5) && p[4].p > p[1].p) return -0.5; }
+    else { var v1 = p[0].p - p[1].p, v3 = p[2].p - p[3].p, v5 = p[4].p - p[5].p; if (v1 > 0 && v3 > 0 && v5 > 0 && p[2].p < p[0].p && !(v3 < v1 && v3 < v5) && p[4].p < p[1].p) return 0.5; }
+    return 0;
+  });
+  /* ---------- H: মাল্টি-টাইমফ্রেম (একই ক্যান্ডেল থেকে কার্যকারণ-সঙ্গত রিস্যাম্পল; শুধু সম্পূর্ণ HTF বার) ---------- */
+  function htf(f) { var gc = [], gi = 0; for (gi = 0; (gi + 1) * f - 1 < n; gi++) gc.push(c[(gi + 1) * f - 1]); return { gc: gc, ema: emaA(gc, 8), rsi: (function () { var out = uNA(gc.length), ag = 0, al = 0, z; for (z = 1; z < gc.length; z++) { var d = gc[z] - gc[z - 1]; if (z <= 14) { if (d > 0) ag += d; else al -= d; if (z === 14) { ag /= 14; al /= 14; out[z] = al > 0 ? 100 - 100 / (1 + ag / al) : 100; } } else { ag = (ag * 13 + Math.max(d, 0)) / 14; al = (al * 13 + Math.max(-d, 0)) / 14; out[z] = al > 0 ? 100 - 100 / (1 + ag / al) : 100; } } return out; })() }; }
+  var h4 = htf(4), h16 = htf(16);
+  function hv(H, f, q, kind) { var gx = Math.floor((q + 1) / f) - 1; if (gx < 3) return NaN; return kind === "slope" ? (H.ema[gx] - H.ema[gx - 1]) / (A[q] * Math.sqrt(f)) * 3 : (H.rsi[gx] - 50) / 50; }
+  reg("H01", "H", "HTF×৪ ট্রেন্ড (EMA৮-ঢাল)", "সম্পূর্ণ ৪-ক্যান্ডেল বারের ক্লোজে EMA₈-এর ঢাল ÷ (ATR√৪)", "C (৪× রিস্যাম্পল)", "dir", function (q) { return hv(h4, 4, q, "slope"); });
+  reg("H02", "H", "HTF×১৬ ট্রেন্ড (EMA৮-ঢাল)", "একই, ১৬-ক্যান্ডেল বার", "C (১৬× রিস্যাম্পল)", "dir", function (q) { return hv(h16, 16, q, "slope"); });
+  reg("H03", "H", "HTF×৪ RSI", "RSI₁₄(৪×-ক্লোজ) কেন্দ্রীকৃত ÷ ৫০", "C (৪× রিস্যাম্পল)", "dir", function (q) { return hv(h4, 4, q, "rsi"); });
+  reg("H04", "H", "টাইমফ্রেম-সারিবদ্ধতা ভোট", "[সাইন(EMA21-ঢাল) + সাইন(H01) + সাইন(H02)] ÷ ৩", "C", "dir", function (q) { return (uSgn(P.e21[q] - P.e21[q - 1]) + uSgn(hv(h4, 4, q, "slope")) + uSgn(hv(h16, 16, q, "slope"))) / 3; });
+  /* ---------- IM / DV: ডেটা নেই → বন্ধ ---------- */
+  var imW = "সিঙ্ক্রোনাইজড অন্য-সিম্বল/ম্যাক্রো ডেটা এই সাইটে লোড হয় না — বন্ধ", dvW = "জেনুইন ফিউচারস/ডেরিভেটিভস ডেটা সোর্স সংযুক্ত নেই — বন্ধ";
+  [["IM01", "BTC–ETH রোলিং কোরিলেশন"], ["IM02", "BTC ডমিনেন্স"], ["IM03", "ইক্যুইটি-ইনডেক্স (SPX/NDX) কোরিলেশন"], ["IM04", "ডলার-ইনডেক্স (DXY) কোরিলেশন"], ["IM05", "লিড-ল্যাগ (বিটা/ক্রস-করিলেশন)"]].forEach(function (x) { off(x[0], "IM", x[1], "রোলিং কোরিলেশন/বিটা", "অন্য সম্পদের সিঙ্ক ক্যান্ডেল", imW); });
+  [["DV01", "ফান্ডিং রেট"], ["DV02", "ওপেন ইন্টারেস্ট পরিবর্তন"], ["DV03", "লিকুইডেশন হিটম্যাপ/ক্লাস্টার"], ["DV04", "লং/শর্ট অনুপাত"], ["DV05", "পার্প–স্পট বেসিস"], ["DV06", "অপশনস স্কিউ/গামা এক্সপোজার"], ["DV07", "লিকুইডেশন ক্যাসকেড"], ["DV08", "টেকার বায়/সেল অনুপাত (ফিউচারস)"]].forEach(function (x) { off(x[0], "DV", x[1], "ডেরিভেটিভস-ভিত্তিক সূচক", "ফিউচারস ডেটা", dvW); });
+  /* ---------- Z: রেজিম ও সেশন ---------- */
+  var hrN = function (q) { return new Date(t[q] + tfms).getUTCHours(); }, dwN = function (q) { return new Date(t[q] + tfms).getUTCDay(); };
+  var sumH = {}, cntH = {}, sqH = {}, sumD = {}, cntD = {}, sqD = {}, z1 = uNA(n), z2 = uNA(n);
+  for (i = 1; i < n; i++) {                                          // i-তে শুধু j ≤ i বারের রিটার্ন (j বারের নিজের রিটার্ন) দিয়ে পরের ক্যান্ডেলের ঘণ্টা/বারের গড়
+    var hb = new Date(t[i]).getUTCHours(), db = new Date(t[i]).getUTCDay(); sumH[hb] = (sumH[hb] || 0) + lr[i]; cntH[hb] = (cntH[hb] || 0) + 1; sqH[hb] = (sqH[hb] || 0) + lr[i] * lr[i]; sumD[db] = (sumD[db] || 0) + lr[i]; cntD[db] = (cntD[db] || 0) + 1; sqD[db] = (sqD[db] || 0) + lr[i] * lr[i];
+    var hn = hrN(i), dn2 = dwN(i); if (cntH[hn] >= 20) { var mh = sumH[hn] / cntH[hn], sh = Math.sqrt(Math.max(1e-18, sqH[hn] / cntH[hn] - mh * mh)); z1[i] = uClip(mh / (sh / Math.sqrt(cntH[hn])) / 3); } if (cntD[dn2] >= 20) { var md2 = sumD[dn2] / cntD[dn2], sd2 = Math.sqrt(Math.max(1e-18, sqD[dn2] / cntD[dn2] - md2 * md2)); z2[i] = uClip(md2 / (sd2 / Math.sqrt(cntD[dn2])) / 3); }
+  }
+  regArr("Z01", "Z", "ঘণ্টা-ভিত্তিক গড় রিটার্ন (UTC)", "পরের ক্যান্ডেলের ঘণ্টায় আগের সব ক্যান্ডেলের গড় রিটার্নের t-স্কোর ÷ ৩ (n≥২০)", "সময়, C", "dir", z1);
+  regArr("Z02", "Z", "সপ্তাহের দিন-ভিত্তিক গড় রিটার্ন (UTC)", "একই, বার অনুযায়ী", "সময়, C", "dir", z2);
+  reg("Z03", "Z", "রেজিম-কোড", "ADX≥২২ → ট্রেন্ড; ATR%-পার্সেন্টাইল ≥ ০.৬৭ → উচ্চ-অস্থিরতা; কোড = ট্রেন্ড×২ + উচ্চ-অস্থিরতা", "ADX, ATR", "ctx", function (q) { var r = 0, tot = 0, m, now = A[q] / c[q]; for (m = q - 199; m < q; m++) { if (m < 0) continue; tot++; if (A[m] / c[m] <= now) r++; } return (P.adx[q] >= 22 ? 2 : 0) + (tot && r / tot >= 0.67 ? 1 : 0); });
+  reg("Z04", "Z", "সেশন-কোড (UTC)", "পরের ক্যান্ডেলের ঘণ্টা: ০–৭ এশিয়া, ৮–১২ ইউরোপ, ১৩–২০ US, ২১–২৩ লেট", "সময়", "ctx", function (q) { var hh = hrN(q); return hh < 8 ? 0 : hh < 13 ? 1 : hh < 21 ? 2 : 3; });
+  reg("Z05", "Z", "উইকএন্ড-ফ্ল্যাগ", "পরের ক্যান্ডেল শনি/রবি (UTC) → ১", "সময়", "ctx", function (q) { var d = dwN(q); return d === 0 || d === 6 ? 1 : 0; });
+  /* ---------- P: পরিসংখ্যান/সম্ভাবনা পূর্বাভাস ---------- */
+  reg("P01", "P", "AR(৫) রোলিং OLS পূর্বাভাস", "শেষ ১২০ ক্যান্ডেলে r_t = a + Σ φ_k r_{t−k} (রিজ λ=১e-৬); পরের রিটার্ন ÷ sd, ছাঁটা", "লগ-রিটার্ন", "dir", function (q) { var W = 120, p = 5, rows = [], ys = [], m, z; for (m = q - W + p; m <= q; m++) { var r = [1]; for (z = 1; z <= p; z++) r.push(lr[m - z]); rows.push(r); ys.push(lr[m]); } var D = p + 1, XtX = [], Xty = [], a, b2; for (a = 0; a < D; a++) { XtX.push(new Array(D).fill(0)); Xty.push(0); } rows.forEach(function (r, ri) { for (a = 0; a < D; a++) { Xty[a] += r[a] * ys[ri]; for (b2 = 0; b2 < D; b2++) XtX[a][b2] += r[a] * r[b2]; } }); var sd0 = uSd(lr, q - W + 1, q); for (a = 1; a < D; a++) XtX[a][a] += 1e-6 * rows.length; var sol = uSolve(XtX, Xty); if (!sol || !(sd0 > 0)) return NaN; var pr = sol[0]; for (z = 1; z <= p; z++) pr += sol[z] * lr[q + 1 - z]; return pr / sd0 * 3; }, true);
+  var mk = {}, p02 = uNA(n), dirs = new Array(n); for (i = 0; i < n; i++) dirs[i] = i ? (c[i] > c[i - 1] ? 1 : 0) : 0;
+  for (i = 4; i < n; i++) { var s1 = dirs[i - 3] * 4 + dirs[i - 2] * 2 + dirs[i - 1]; mk[s1] = mk[s1] || [0, 0]; mk[s1][dirs[i]]++; var s2 = dirs[i - 2] * 4 + dirs[i - 1] * 2 + dirs[i], e2 = mk[s2]; if (i >= 60) p02[i] = e2 ? uClip(2 * (e2[1] + 2) / (e2[0] + e2[1] + 4) - 1) : 0; }
+  regArr("P02", "P", "মার্কভ চেইন (শেষ ৩ ক্যান্ডেলের দিক)", "P(পরের UP | শেষ ৩ দিক) = (UP+২)/(n+৪), শুধু আগের ট্রানজিশন থেকে (এক্সপ্যান্ডিং)", "OHLC", "dir", p02);
+  var p03 = uNA(n), VEC = 8, nv = new Array(n);
+  for (i = 0; i < n; i++) { nv[i] = i ? uClip(lr[i] / (A[i] / c[i]), 4) : 0; }
+  for (i = Math.max(st, 130); i < n; i++) {
+    var cand = [], jj; for (jj = VEC + 20; jj <= i - VEC - 1; jj++) { var dsum = 0, z3; for (z3 = 0; z3 < VEC; z3++) { var dd = nv[i - z3] - nv[jj - z3]; dsum += dd * dd; } cand.push([dsum, jj]); }
+    if (cand.length < 40) continue; cand.sort(function (a, b) { return a[0] - b[0]; }); var KN = 25, upc = 0; for (jj = 0; jj < KN; jj++) upc += c[cand[jj][1] + 1] > c[cand[jj][1]] ? 1 : 0; p03[i] = uClip((upc / KN - 0.5) * 2);
+  }
+  regArr("P03", "P", "k-NN এনালগ (k=২৫)", "শেষ ৮ ATR-নর্মালাইজড রিটার্ন ভেক্টরের নিকটতম ২৫ ঐতিহাসিক এনালগের পরের-ক্যান্ডেল UP-অনুপাত (শুধু i−৯ আগের এনালগ)", "লগ-রিটার্ন, ATR", "dir", p03);
+  var p04 = uNA(n), lv = lr.slice(1, 40).reduce(function (a, b) { return a + Math.abs(b); }, 0) / 39, ks = { x0: c[0], x1: 0, p00: 1, p01: 0, p10: 0, p11: 1 };
+  (function () { var x0 = Math.log(c[0]), x1 = 0, P00 = 1, P01 = 0, P11 = 1; for (var q = 1; q < n; q++) { var sg = uSd(lr, Math.max(1, q - 49), q - 1); if (!isFinite(sg) || !(sg > 0)) sg = Math.max(lv, 1e-6); var qL = sg * sg * 0.1, qS = sg * sg * 0.002, R = sg * sg; var xp0 = x0 + x1, xp1 = x1, Pp00 = P00 + 2 * P01 + P11 + qL, Pp01 = P01 + P11, Pp11 = P11 + qS; var S = Pp00 + R, K0 = Pp00 / S, K1 = Pp01 / S, y = Math.log(c[q]) - xp0; x0 = xp0 + K0 * y; x1 = xp1 + K1 * y; P00 = (1 - K0) * Pp00; P01 = (1 - K0) * Pp01; P11 = Pp11 - K1 * Pp01; if (q >= ULT_W0) p04[q] = uClip(x1 / sg * 2); } })();
+  regArr("P04", "P", "কালম্যান লোকাল-লিনিয়ার-ট্রেন্ড ঢাল", "ফিল্টারে অবস্থা [লেভেল, ঢাল] (লগ-দাম); ঢাল ÷ σ × ২", "C", "dir", p04);
+  var p05 = uNA(n); (function () { var lvl = Math.log(c[0]), tr = 0; for (var q = 1; q < n; q++) { var y = Math.log(c[q]), nl = 0.3 * y + 0.7 * (lvl + tr); tr = 0.1 * (nl - lvl) + 0.9 * tr; lvl = nl; var sg = uSd(lr, Math.max(1, q - 49), q); if (q >= ULT_W0 && sg > 0) p05[q] = uClip(tr / sg * 2); } })();
+  regArr("P05", "P", "হোল্ট এক্সপোনেনশিয়াল স্মুথিং ট্রেন্ড", "α=০.৩, β=০.১; ট্রেন্ড-কম্পোনেন্ট ÷ σ × ২", "C", "dir", p05);
+  var p06 = uNA(n), cs6 = {}; for (i = 4; i < n; i++) { var stK = function (q) { var d = 0, m; for (m = q; m > q - 5 && m > 0 && up(m) === up(q) && up(q) !== 0; m--) d++; return Math.max(-3, Math.min(3, up(q) * d)); }; var key6 = stK(i - 1) + "|" + (P.adx[i - 1] >= 22 ? 1 : 0); cs6[key6] = cs6[key6] || [0, 0]; cs6[key6][c[i] > c[i - 1] ? 1 : 0]++; if (i >= 60) { var kk = stK(i) + "|" + (P.adx[i] >= 22 ? 1 : 0), e6 = cs6[kk]; p06[i] = e6 ? uClip(2 * (e6[1] + 2) / (e6[0] + e6[1] + 4) - 1) : 0; } }
+  regArr("P06", "P", "শর্তাধীন সম্ভাবনা (ধারা × রেজিম)", "P(UP | ধারা-বাকেট(−৩..৩), ট্রেন্ড/সাইড) = (UP+২)/(n+৪), শুধু আগের ডেটা", "OHLC, ADX", "dir", p06);
+  /* ---------- বিদ্যমান ইন্ডিকেটর (v23: ৮০টা) — একই যাচাই-কাঠামোয় প্রমাণ হিসেবে ---------- */
+  var catMap = { T: "T", D: "T", M: "M", V: "X", L: "V", A: "R" };
+  IND.list.forEach(function (it, ix) { var arr = uNA(n), q; for (q = ULT_W0; q < n; q++) { var s0 = it.s(q); arr[q] = isFinite(s0) ? s0 : NaN; } F.push({ id: "IN" + (ix < 9 ? "0" : "") + (ix + 1), cat: catMap[it.cat] || "T", name: it.name, def: "বিদ্যমান ইন্ডিকেটর সিগন্যাল (v23 লাইব্রেরি): ±১/০", inp: "OHLCV", kind: "dir", arr: arr, avail: true, src: "ind" }); });
+  X.tfms = tfms; return X;
+}
+/* ---------- ML: তিনটা মডেল — সবই কার্যকারণ-সঙ্গত (স্যাম্পল j-এর লেবেল শুধু j+১ বার বন্ধ হওয়ার পর ব্যবহার) ---------- */
+function ultML(P, X, F) {
+  var n = P.n, c = P.c, st = X.st, i, j, k, dirF = F.filter(function (f) { return f.avail && f.kind === "dir" && f.cat !== "N" && f.cat !== "P" || (f.cat === "P" && f.kind === "dir"); });
+  var D = dirF.length, yv = new Array(n), r1 = uNA(n), r2 = uNA(n), r3 = uNA(n);
+  for (i = 0; i < n - 1; i++) yv[i] = c[i + 1] > c[i] ? 1 : c[i + 1] < c[i] ? 0 : -1;
+  var mu = new Array(D).fill(0), m2 = new Array(D).fill(0), cnt = new Array(D).fill(0);
+  function xAt(q) { var x = new Array(D + 1), a; x[0] = 1; for (a = 0; a < D; a++) { var vv = dirF[a].arr[q]; if (!isFinite(vv)) vv = 0; x[a + 1] = vv; } return x; }
+  /* N01: অনলাইন লজিস্টিক রিগ্রেশন (SGD + L2 + শেষ ৩০ স্যাম্পলের রিপ্লে) */
+  var w = new Array(D + 1).fill(0), replay = [], lrn = 0.05, l2 = 0.002;
+  /* N02: গাউসিয়ান নাইভ-বেইজ (এক্সপ্যান্ডিং ক্লাস-কন্ডিশনাল গড়/ভ্যারিয়েন্স) */
+  var cls = [0, 1].map(function () { return { n: 0, m: new Array(D).fill(0), s: new Array(D).fill(0) }; });
+  /* N03: AdaBoost-stump (প্রতি ৫০ বারে আগের ≤৩০০ স্যাম্পলে পুনঃপ্রশিক্ষণ) */
+  var stumps = [];
+  function trainStumps(endIdx) {
+    var S = [], q; for (q = Math.max(ULT_W0 + 10, endIdx - 300); q <= endIdx; q++) if (yv[q] >= 0) S.push(q); if (S.length < 80) { stumps = []; return; }
+    var wt = new Array(S.length).fill(1 / S.length), out = [], r;
+    for (r = 0; r < 20; r++) {
+      var best = null, a, thr;
+      for (a = 0; a < D; a += 1) { var vals = S.map(function (qq) { return dirF[a].arr[qq]; }); if (vals.some(function (x) { return !isFinite(x); })) { vals = vals.map(function (x) { return isFinite(x) ? x : 0; }); }
+        var ths = [-0.5, -0.2, 0, 0.2, 0.5]; for (var ti = 0; ti < ths.length; ti++) { thr = ths[ti]; var err = 0, e2 = 0, z; for (z = 0; z < S.length; z++) { var pr = vals[z] > thr ? 1 : 0, ok = pr === yv[S[z]]; if (!ok) err += wt[z]; else e2 += wt[z]; } var e = Math.min(err, e2), sgn = err <= e2 ? 1 : -1; if (!best || e < best.e) best = { a: a, thr: thr, e: e, sgn: sgn }; } }
+      if (!best) break; var eps = Math.max(1e-6, Math.min(0.499, best.e)), al = 0.5 * Math.log((1 - eps) / eps), zN = 0, z2; out.push({ a: best.a, thr: best.thr, sgn: best.sgn, al: al });
+      for (z2 = 0; z2 < S.length; z2++) { var v0 = dirF[best.a].arr[S[z2]]; if (!isFinite(v0)) v0 = 0; var pr2 = (v0 > best.thr ? 1 : 0), cor = best.sgn > 0 ? pr2 === yv[S[z2]] : pr2 !== yv[S[z2]]; wt[z2] *= Math.exp(cor ? -al : al); zN += wt[z2]; } for (z2 = 0; z2 < S.length; z2++) wt[z2] /= zN;
+    }
+    stumps = out;
+  }
+  for (i = Math.max(st, 130); i < n; i++) {
+    var j0 = i - 1;                                                  // স্যাম্পল i−১-এর লেবেল (c[i] > c[i−১]) এখন জানা
+    if (j0 >= Math.max(st, 130) - 1 && yv[j0] >= 0) {
+      var xx = xAt(j0), yy = yv[j0]; replay.push([xx, yy]); if (replay.length > 30) replay.shift();
+      for (k = 0; k < replay.length; k++) { var xr = replay[k][0], yr = replay[k][1], z = 0, a2; for (a2 = 0; a2 <= D; a2++) z += w[a2] * xr[a2]; var gr = uSig(z) - yr; for (a2 = 0; a2 <= D; a2++) w[a2] -= lrn * (gr * xr[a2] + l2 * (a2 ? w[a2] : 0)) / (1 + k * 0); }
+      var cl = cls[yy]; cl.n++; for (a2 = 0; a2 < D; a2++) { var vv = xx[a2 + 1], d0 = vv - cl.m[a2]; cl.m[a2] += d0 / cl.n; cl.s[a2] += d0 * (vv - cl.m[a2]); }
+    }
+    if ((i - Math.max(st, 130)) % 50 === 0) trainStumps(i - 1);
+    var xi = xAt(i), zi = 0, a3; for (a3 = 0; a3 <= D; a3++) zi += w[a3] * xi[a3]; r1[i] = uClip(2 * uSig(zi) - 1);
+    if (cls[0].n > 40 && cls[1].n > 40) { var lo = Math.log((cls[1].n + 1) / (cls[0].n + 1)); for (a3 = 0; a3 < D; a3++) { var vs1 = Math.max(1e-3, cls[1].s[a3] / cls[1].n), vs0 = Math.max(1e-3, cls[0].s[a3] / cls[0].n), x = xi[a3 + 1]; lo += -0.5 * Math.log(vs1 / vs0) - 0.5 * ((x - cls[1].m[a3]) * (x - cls[1].m[a3]) / vs1 - (x - cls[0].m[a3]) * (x - cls[0].m[a3]) / vs0); } r2[i] = uClip(2 * uSig(lo / Math.sqrt(D)) - 1); }
+    if (stumps.length) { var mg = 0, sm = 0; stumps.forEach(function (s) { var v0 = dirF[s.a].arr[i]; if (!isFinite(v0)) v0 = 0; var pr = v0 > s.thr ? 1 : 0, vote = (s.sgn > 0 ? pr : 1 - pr) ? 1 : -1; mg += s.al * vote; sm += s.al; }); r3[i] = sm > 0 ? uClip(mg / sm * 2) : NaN; }
+  }
+  var mlF = [["N01", "অনলাইন লজিস্টিক রিগ্রেশন", r1, "SGD (lr=০.০৫, L2=০.০০২, শেষ ৩০ স্যাম্পলের রিপ্লে); ইনপুট = সব দিক-ফিচার; আউটপুট ২σ(z)−১"], ["N02", "গাউসিয়ান নাইভ-বেইজ", r2, "এক্সপ্যান্ডিং ক্লাস-কন্ডিশনাল গাউসিয়ান; লগ-অডস ÷ √D"], ["N03", "অ্যাডাবুস্ট ডিসিশন-স্টাম্প (২০ রাউন্ড)", r3, "প্রতি ৫০ বারে আগের ≤৩০০ স্যাম্পলে পুনঃপ্রশিক্ষণ; ওজনযুক্ত ভোট"]];
+  mlF.forEach(function (m) { F.push({ id: m[0], cat: "N", name: m[1], def: m[3] + " — আসল ML-ট্রেনিং (ব্রাউজারে, শুধু অতীত লেবেল), বাহ্যিক/প্রি-ট্রেনড মডেল নয়", inp: "সব দিক-ফিচার (" + D + "টা)", kind: "dir", arr: m[2], avail: true, src: "new", ml: true }); });
+  return D;
+}
+
+/* ================= ULT — যাচাই, এভিডেন্স ফিউশন, ক্যালিব্রেশন, বেসলাইন, পরের-ক্যান্ডেল অনুমান ================= */
+function uWil(w, n, z) { if (!n) return { lo: 0, hi: 1 }; z = z || 1.96; var p = w / n, d = 1 + z * z / n, cc = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return { lo: Math.max(0, (cc - m) / d), hi: Math.min(1, (cc + m) / d) }; }
+function uQ(arr, q) { if (!arr.length) return NaN; var a = arr.slice().sort(function (x, y) { return x - y; }), p = (a.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p); return a[lo] + (a[hi] - a[lo]) * (p - lo); }
+function uFitLR(Xm, y, lam) {                                              // IRLS + রিজ; Xm[i] = [1, x1..xd]
+  var D = Xm[0].length, w = new Array(D).fill(0), it, i, a, b;
+  for (it = 0; it < 25; it++) {
+    var H = [], gr = new Array(D).fill(0); for (a = 0; a < D; a++) H.push(new Array(D).fill(0));
+    for (i = 0; i < Xm.length; i++) { var z = 0; for (a = 0; a < D; a++) z += w[a] * Xm[i][a]; var p = uSig(z), s = Math.max(1e-4, p * (1 - p)); for (a = 0; a < D; a++) { gr[a] += (p - y[i]) * Xm[i][a]; for (b = 0; b < D; b++) H[a][b] += s * Xm[i][a] * Xm[i][b]; } }
+    for (a = 1; a < D; a++) { gr[a] += lam * w[a]; H[a][a] += lam; } H[0][0] += 1e-6;
+    var step = uSolve(H, gr); if (!step) break; var mx = 0; for (a = 0; a < D; a++) { w[a] -= step[a]; mx = Math.max(mx, Math.abs(step[a])); } if (mx < 1e-6) break;
+  }
+  return w;
+}
+function uPlatt(z, y) {                                                    // p = σ(a·z + b), নিউটন
+  var a = 1, b = 0, it, i; if (z.length < 30) return { a: 1, b: 0 };
+  for (it = 0; it < 30; it++) { var g0 = 0, g1 = 0, h00 = 1e-6, h01 = 0, h11 = 1e-6; for (i = 0; i < z.length; i++) { var p = uSig(a * z[i] + b), s = Math.max(1e-4, p * (1 - p)); g0 += (p - y[i]) * z[i]; g1 += p - y[i]; h00 += s * z[i] * z[i]; h01 += s * z[i]; h11 += s; } g0 += 0.5 * (a - 1); h00 += 0.5; var det = h00 * h11 - h01 * h01; if (Math.abs(det) < 1e-12) break; var da = (g0 * h11 - g1 * h01) / det, db = (h00 * g1 - h01 * g0) / det; a -= da; b -= db; if (Math.abs(da) + Math.abs(db) < 1e-7) break; }
+  return { a: Math.max(0, Math.min(3, a)), b: Math.max(-1, Math.min(1, b)) };
+}
+var ULT_TAU = 0.55;                                                        // সংকেতের সীমা: p ≥ ০.৫৫ → UP, p ≤ ০.৪৫ → DOWN, মাঝে UNCERTAIN
+function ultAnalyze(P, IND, M, key, srcTag, g) {
+  var U = { ok: false, ver: ULT_VER, key: key, src: srcTag || "" }, t0 = Date.now();
+  try {
+    var n = P.n; if (n < 320) { U.err = "পরের-ক্যান্ডেল ইঞ্জিনের জন্য কমপক্ষে ৩২০ বন্ধ ক্যান্ডেল লাগে (আছে " + n + ") — বিশ্লেষণ বন্ধ"; return U; }
+    var X = ultBuild(P, IND, M, g); ultBuild2(P, IND, M, g, X); ultML(P, X, X.F); var F = X.F, c = P.c, i, a, f;
+    var lo = Math.max(X.st, 130) + 40, hi = n - 2, N = hi - lo + 1; if (N < 150) { U.err = "যাচাইয়ের নমুনা কম (" + N + ")"; return U; }
+    var t1 = lo + Math.floor(N * 0.5), t2 = lo + Math.floor(N * 0.7), yv = new Array(n); for (i = 0; i < n - 1; i++) yv[i] = c[i + 1] > c[i] ? 1 : c[i + 1] < c[i] ? 0 : -1;
+    U.split = { lo: lo, t1: t1, t2: t2, hi: hi, nTrain: t1 - lo, nVal: t2 - t1, nOos: hi - t2 + 1 };
+    function seg(i2) { return i2 < t1 ? 0 : i2 < t2 ? 1 : 2; }
+    /* ১) প্রতিটা দিক-ফিচারের স্বাধীন ঐতিহাসিক যাচাই (ট্রেন / ভ্যালিডেশন / OOS) */
+    var reg = [], kept = [];
+    F.forEach(function (f2) {
+      var R = { id: f2.id, cat: f2.cat, name: f2.name, def: f2.def, inp: f2.inp, kind: f2.kind, src: f2.src, avail: f2.avail, why: f2.why, st: f2.avail ? (f2.kind === "ctx" ? "ctx" : "unvalidated") : "unavailable" };
+      if (f2.avail && f2.kind === "dir") {
+        var h0 = [0, 0, 0], n0 = [0, 0, 0], q;
+        for (q = lo; q <= hi; q++) { var vv = f2.arr[q]; if (!isFinite(vv) || Math.abs(vv) < 0.1 || yv[q] < 0) continue; var s2 = seg(q); n0[s2]++; if ((vv > 0 ? 1 : 0) === yv[q]) h0[s2]++; }
+        R.n = n0; R.hit = h0; R.hr = h0.map(function (x, k) { return n0[k] ? x / n0[k] : NaN; });
+        var tvN = n0[0] + n0[1], tvH = h0[0] + h0[1]; R.hrTV = tvN ? tvH / tvN : NaN;
+        var ori = R.hr[0] >= 0.5 ? 1 : -1, trH = ori > 0 ? h0[0] : n0[0] - h0[0], vaH = ori > 0 ? h0[1] : n0[1] - h0[1], ooH = ori > 0 ? h0[2] : n0[2] - h0[2];
+        R.ori = ori; R.ci = uWil(trH, n0[0], 2.576); R.hrOri = [n0[0] ? trH / n0[0] : NaN, n0[1] ? vaH / n0[1] : NaN, n0[2] ? ooH / n0[2] : NaN];
+        R.oosCI = uWil(ooH, n0[2]);
+        if (n0[0] >= 80 && R.ci.lo > 0.5 && n0[1] >= 30 && R.hrOri[1] > 0.5) { R.st = "validated"; R.edge = (ori > 0 ? tvH : tvN - tvH) / tvN - 0.5; }
+        else R.st = n0[0] < 80 ? "unvalidated" : "rejected";
+      }
+      R.f = f2; reg.push(R);
+    });
+    /* ২) ডুপ্লিকেট/উচ্চ-সহসম্পর্ক বাদ (|corr|>০.৮) — বেশি edge-এরটা থাকে */
+    var val = reg.filter(function (r) { return r.st === "validated"; }).sort(function (x, y) { return y.edge - x.edge; });
+    val.forEach(function (r) {
+      var dup = null; kept.forEach(function (k2) { if (dup) return; var cr = uCorr(k2.f.arr.slice(lo, t2), r.f.arr.slice(lo, t2), 0, t2 - lo - 1); if (isFinite(cr) && Math.abs(cr) > 0.8) dup = k2; });
+      if (dup) { r.st = "duplicate"; r.dupOf = dup.id; } else kept.push(r);
+    });
+    U.reg = reg; U.nDup = reg.filter(function (r) { return r.st === "duplicate"; }).length;
+    /* ৩) ফ্যামিলি স্কোর (প্রতি ফ্যামিলিতে ওজনযুক্ত গড়, ওজন = যাচাইকৃত edge) */
+    var famIds = []; kept.forEach(function (r) { if (famIds.indexOf(r.cat) < 0) famIds.push(r.cat); });
+    var fam = famIds.map(function (k2) { var ms = kept.filter(function (r) { return r.cat === k2; }); return { k: k2, name: (ULT_CATS.filter(function (x) { return x.k === k2; })[0] || {}).n || k2, m: ms }; });
+    function famScore(fm, q) { var s = 0, w = 0; fm.m.forEach(function (r) { var vv = r.f.arr[q]; if (isFinite(vv)) { s += r.ori * r.edge * vv; w += r.edge; } }); return w > 0 ? s / w : 0; }
+    var D = fam.length, rowsAll = {}; function row(q) { if (rowsAll[q]) return rowsAll[q]; var r = [1]; fam.forEach(function (fm) { r.push(famScore(fm, q)); }); rowsAll[q] = r; return r; }
+    var trI = [], vaI = [], ooI = []; for (i = lo; i <= hi; i++) { if (yv[i] < 0) continue; (i < t1 ? trI : i < t2 ? vaI : ooI).push(i); }
+    var baseRate = trI.length ? trI.reduce(function (s, q) { return s + yv[q]; }, 0) / trI.length : 0.5, w = null, platt = { a: 1, b: 0 };
+    function zOf(q, ww) { var r = row(q), z = 0, k; for (k = 0; k < r.length; k++) z += ww[k] * r[k]; return z; }
+    if (D > 0) { w = uFitLR(trI.map(row), trI.map(function (q) { return yv[q]; }), 8); var zv = vaI.map(function (q) { return zOf(q, w); }); platt = uPlatt(zv, vaI.map(function (q) { return yv[q]; })); }
+    else { w = [Math.log(baseRate / (1 - baseRate))]; }
+    function pOf(q) { if (D === 0) return baseRate; return uSig(platt.a * zOf(q, w) + platt.b); }
+    function loss(idx, fn) { var s = 0; idx.forEach(function (q) { var p = Math.max(1e-4, Math.min(1 - 1e-4, fn(q))); s += -(yv[q] ? Math.log(p) : Math.log(1 - p)); }); return idx.length ? s / idx.length : NaN; }
+    /* ৪) OOS মূল্যায়ন + বেসলাইন */
+    var TL = ULT_TAU, oo = { n: ooI.length, sig: 0, hit: 0, up: { tp: 0, fp: 0, fn: 0 }, dn: { tp: 0, fp: 0, fn: 0 }, brier: 0, forced: 0 }, bins = [], bi;
+    for (bi = 0; bi < 6; bi++) bins.push({ lo: 0.4 + bi * 0.04, n: 0, sp: 0, so: 0 });
+    var base = { majority: 0, last: 0, rev: 0, mom5: 0, up: 0, coin: 0, brMaj: 0 }, regs = {}, maj = baseRate >= 0.5 ? 1 : 0;
+    ooI.forEach(function (q) {
+      var p = pOf(q), y = yv[q], dirp = p >= TL ? 1 : p <= 1 - TL ? 0 : -1; oo.brier += (p - y) * (p - y); if ((p >= 0.5 ? 1 : 0) === y) oo.forced++;
+      var cb = Math.max(0, Math.min(5, Math.floor((p - 0.4) / 0.04))); bins[cb].n++; bins[cb].sp += p; bins[cb].so += y;
+      if (dirp >= 0) { oo.sig++; if (dirp === y) oo.hit++; }
+      if (y === 1) { if (dirp === 1) oo.up.tp++; else oo.up.fn++; if (dirp === 0) oo.dn.fp++; } else { if (dirp === 0) oo.dn.tp++; else oo.dn.fn++; if (dirp === 1) oo.up.fp++; }
+      var ld = c[q] > P.o[q] ? 1 : 0; if (maj === y) base.majority++; if (ld === y) base.last++; if (1 - ld === y) base.rev++; if ((c[q] > c[q - 5] ? 1 : 0) === y) base.mom5++; if (y === 1) base.up++; base.brMaj += (baseRate - y) * (baseRate - y);
+      var rg = X.F.filter(function (f2) { return f2.id === "Z03"; })[0].arr[q]; if (isFinite(rg)) { var rk = ["সাইড-শান্ত", "সাইড-অস্থির", "ট্রেন্ড-শান্ত", "ট্রেন্ড-অস্থির"][rg]; regs[rk] = regs[rk] || { n: 0, ok: 0, sig: 0, sh: 0 }; regs[rk].n++; if ((p >= 0.5 ? 1 : 0) === y) regs[rk].ok++; if (dirp >= 0) { regs[rk].sig++; if (dirp === y) regs[rk].sh++; } }
+    });
+    var no = oo.n || 1, prec = oo.sig ? oo.hit / oo.sig : NaN, pci = uWil(oo.hit, oo.sig), ece = 0, ecen = 0; bins.forEach(function (b) { if (b.n) { ece += b.n * Math.abs(b.sp / b.n - b.so / b.n); ecen += b.n; } });
+    U.oos = { n: oo.n, forcedAcc: oo.forced / no, sig: oo.sig, coverage: oo.sig / no, precision: prec, pci: pci, falseRate: oo.sig ? 1 - prec : NaN, brier: oo.brier / no, brierBase: base.brMaj / no, ece: ecen ? ece / ecen : NaN,
+      upP: oo.up.tp + oo.up.fp ? oo.up.tp / (oo.up.tp + oo.up.fp) : NaN, upR: oo.up.tp + oo.up.fn ? oo.up.tp / (oo.up.tp + oo.up.fn) : NaN, dnP: oo.dn.tp + oo.dn.fp ? oo.dn.tp / (oo.dn.tp + oo.dn.fp) : NaN, dnR: oo.dn.tp + oo.dn.fn ? oo.dn.tp / (oo.dn.tp + oo.dn.fn) : NaN,
+      base: { majority: base.majority / no, last: base.last / no, rev: base.rev / no, mom5: base.mom5 / no, alwaysUp: base.up / no, coin: 0.5 }, bins: bins.map(function (b) { return { lo: b.lo, hi: b.lo + 0.04, n: b.n, p: b.n ? b.sp / b.n : NaN, obs: b.n ? b.so / b.n : NaN }; }), regs: regs, logloss: loss(ooI, pOf), llBase: loss(ooI, function () { return baseRate; }) };
+    var vaSig = 0, vaHit = 0; vaI.forEach(function (q) { var p = pOf(q), dp = p >= TL ? 1 : p <= 1 - TL ? 0 : -1; if (dp >= 0) { vaSig++; if (dp === yv[q]) vaHit++; } }); U.val = { n: vaI.length, sig: vaSig, precision: vaSig ? vaHit / vaSig : NaN, brier: vaI.reduce(function (s, q) { var p = pOf(q); return s + (p - yv[q]) * (p - yv[q]); }, 0) / (vaI.length || 1) };
+    /* ৫) ড্রিফট: OOS-এর শেষ ৫০ বারের Brier বনাম পুরো OOS */
+    var last50 = ooI.slice(-50), brL = last50.reduce(function (s, q) { var p = pOf(q); return s + (p - yv[q]) * (p - yv[q]); }, 0) / (last50.length || 1);
+    U.drift = { brRecent: brL, brAll: U.oos.brier, flag: last50.length >= 30 && brL > U.oos.brier * 1.25 + 0.01 };
+    /* ৬) অ্যাবলেশন: প্রতি ফ্যামিলি বাদ দিয়ে পুনঃফিট, OOS লগ-লস পরিবর্তন */
+    U.ablation = []; if (D > 1) fam.forEach(function (fm, fi) { var cols = []; for (var k = 0; k <= D; k++) if (k !== fi + 1) cols.push(k); var w2 = uFitLR(trI.map(function (q) { var r = row(q); return cols.map(function (k) { return r[k]; }); }), trI.map(function (q) { return yv[q]; }), 8); var l2 = loss(ooI, function (q) { var r = row(q), z = 0; cols.forEach(function (k, j) { z += w2[j] * r[k]; }); return uSig(z); }), l1 = loss(ooI, function (q) { return uSig(zOf(q, w)); }); U.ablation.push({ k: fm.k, name: fm.name, d: l2 - l1 }); });
+    /* ৭) লাইভ পূর্বাভাস (শেষ বন্ধ ক্যান্ডেল n−১ → পরের ক্যান্ডেল) */
+    var pl = pOf(n - 1), rowL = row(n - 1), contrib = fam.map(function (fm, fi) { return { k: fm.k, name: fm.name, s: rowL[fi + 1], w: w[fi + 1] * platt.a, c: w[fi + 1] * platt.a * rowL[fi + 1], nf: fm.m.length }; });
+    var raw = pl >= TL ? "UP" : pl <= 1 - TL ? "DOWN" : "UNCERTAIN";
+    var nSigOk = oo.sig >= 30, okPrec = nSigOk && pci.lo > 0.5 && prec >= Math.max(U.oos.base.majority, U.oos.base.last, U.oos.base.rev, U.oos.base.mom5) + 0.02, okCal = isFinite(U.oos.ece) && U.oos.ece <= 0.1 && U.oos.brier <= U.oos.brierBase + 1e-9;
+    var why = []; if (!D) why.push("কোনো ফিচার যাচাই-পাস করেনি (শুধু বেস-রেট)"); if (!nSigOk) why.push("OOS-এ সংকেত-নমুনা ৩০-এর কম (" + oo.sig + ")"); else if (!okPrec) why.push("OOS precision বেসলাইন/৫০% ছাড়াতে পারেনি (নিম্নসীমা " + (pci.lo * 100).toFixed(0) + "%)"); if (!okCal) why.push("ক্যালিব্রেশন ভালো নয় (ECE " + (isFinite(U.oos.ece) ? (U.oos.ece * 100).toFixed(1) : "–") + "%) বা Brier বেসলাইনের চেয়ে খারাপ"); if (U.drift.flag) why.push("মডেল-ড্রিফট শনাক্ত");
+    var validated = D > 0 && okPrec && okCal && !U.drift.flag;
+    U.status = validated ? "validated" : "unvalidated"; U.whyNot = why; U.rawDir = raw; U.dir = validated ? raw : "UNCERTAIN"; U.p = pl; U.pci = bins[Math.max(0, Math.min(5, Math.floor((pl - 0.4) / 0.04)))].n >= 10 ? (function (b) { return uWil(Math.round(b.so), b.n); })(bins[Math.max(0, Math.min(5, Math.floor((pl - 0.4) / 0.04)))]) : null;
+    U.fam = fam.map(function (fm, fi) { return { k: fm.k, name: fm.name, nKept: fm.m.length, s: rowL[fi + 1], w: w[fi + 1] * platt.a, c: contrib[fi].c, ids: fm.m.map(function (r) { return r.id; }) }; });
+    var tot = contrib.reduce(function (s, x) { return s + Math.abs(x.c); }, 0), mxc = contrib.reduce(function (s, x) { return Math.max(s, Math.abs(x.c)); }, 0);
+    U.dominance = tot > 0 ? mxc / tot : 0; U.dominated = tot > 0 && contrib.length > 1 && U.dominance > 0.6;
+    U.conflict = contrib.filter(function (x) { return Math.abs(x.c) > 0.05; }); var nb = U.conflict.filter(function (x) { return x.c > 0; }).length, nr = U.conflict.length - nb; U.nFamBull = nb; U.nFamBear = nr; U.conflicting = nb > 0 && nr > 0 && Math.min(nb, nr) >= 1 && Math.min(nb, nr) / U.conflict.length >= 0.34;
+    U.nValidated = reg.filter(function (r) { return r.st === "validated" || r.st === "duplicate"; }).length; U.nKept = kept.length; U.platt = platt; U.baseRate = baseRate; U.D = D;
+    U.counts = { total: F.length + CND_PATS.length, newFeat: F.filter(function (x) { return x.src === "new"; }).length, ind: F.filter(function (x) { return x.src === "ind"; }).length, patterns: CND_PATS.length, avail: F.filter(function (x) { return x.avail; }).length, unavail: F.filter(function (x) { return !x.avail; }).length, dir: F.filter(function (x) { return x.avail && x.kind === "dir"; }).length, ctx: F.filter(function (x) { return x.avail && x.kind === "ctx"; }).length, validated: U.nValidated, kept: kept.length, dup: U.nDup };
+    U.ctxNow = {}; F.forEach(function (x) { if (x.avail && x.kind === "ctx") U.ctxNow[x.id] = x.arr[n - 1]; });
+    U.next = ultNext(P, g, X, U, pl, validated); U.ms = Date.now() - t0; U.nBars = n; U.from = P.t[0]; U.to = P.t[n - 1]; U.ok = true; U.F = F; U.X = X;
+  } catch (e) { U.ok = false; U.err = "আল্ট্রা-পরবর্তী-ক্যান্ডেল মডিউল ব্যর্থ: " + String(e && e.message || e); }
+  return U;
+}
+/* ---------- পরের ক্যান্ডেলের OHLC অনুমান, রেঞ্জ, সম্ভাবনা (সব ঐতিহাসিক শর্তাধীন বণ্টন থেকে; নিশ্চিত দাম নয়) ---------- */
+function ultRangeAt(P, g, vb, i, minN) {                                   // i পর্যন্ত জানা বার থেকে পরের-বারের বণ্টন (শর্ত = অস্থিরতা-বাকেট)
+  var j, A = g.A, body = [], hiE = [], loE = [], gap = [], upB = [], dnB = [], upH = [], dnH = [], upL = [], dnL = [], upW = [], dnW = [], lwU = [], lwD = [];
+  for (j = 130; j <= i - 1; j++) { if (vb[j] !== vb[i]) continue; var a = A[j], k = j + 1; body.push((P.c[k] - P.o[k]) / a); hiE.push((P.h[k] - P.o[k]) / a); loE.push((P.o[k] - P.l[k]) / a); gap.push((P.o[k] - P.c[j]) / a); if (P.c[k] >= P.o[k]) { upB.push((P.c[k] - P.o[k]) / a); upH.push((P.h[k] - P.o[k]) / a); upL.push((P.o[k] - P.l[k]) / a); upW.push(g.UW[k] / a); lwU.push(g.LW[k] / a); } else { dnB.push((P.o[k] - P.c[k]) / a); dnH.push((P.h[k] - P.o[k]) / a); dnL.push((P.o[k] - P.l[k]) / a); dnW.push(g.UW[k] / a); lwD.push(g.LW[k] / a); } }
+  if (body.length < (minN || 40)) return null;
+  return { n: body.length, body: [uQ(body, 0.1), uQ(body, 0.5), uQ(body, 0.9)], hi: [uQ(hiE, 0.1), uQ(hiE, 0.5), uQ(hiE, 0.9)], lo: [uQ(loE, 0.1), uQ(loE, 0.5), uQ(loE, 0.9)], gap: uQ(gap, 0.5), mUpB: uQ(upB, 0.5), mDnB: uQ(dnB, 0.5), mUpH: uQ(upH, 0.5), mDnH: uQ(dnH, 0.5), mUpL: uQ(upL, 0.5), mDnL: uQ(dnL, 0.5), uwU: uQ(upW, 0.5), uwD: uQ(dnW, 0.5), lwU: uQ(lwU, 0.5), lwD: uQ(lwD, 0.5) };
+}
+function ultNext(P, g, X, U, p, validated) {
+  var n = P.n, i = n - 1, A = g.A, c = P.c, F = X.F, vbArr = new Array(n), x10 = F.filter(function (f) { return f.id === "X10"; })[0].arr, j;
+  for (j = 0; j < n; j++) vbArr[j] = !isFinite(x10[j]) ? -1 : x10[j] >= 0.67 ? 2 : x10[j] <= 0.33 ? 0 : 1;
+  var R = ultRangeAt(P, g, vbArr, i, 40); if (!R) return { ok: false, why: "শর্তাধীন বণ্টনের নমুনা কম" };
+  var a = A[i], open = c[i] + R.gap * a, pu = p;
+  var eBody = pu * R.mUpB - (1 - pu) * R.mDnB, eHi = pu * R.mUpH + (1 - pu) * R.mDnH, eLo = pu * R.mUpL + (1 - pu) * R.mDnL;
+  var N = { ok: true, nCond: R.n, vol: ["কম", "মাঝারি", "বেশি"][vbArr[i]], open: open, close: open + eBody * a, high: open + eHi * a, low: open - eLo * a, closeI: [open + R.body[0] * a, open + R.body[2] * a], highI: [open + R.hi[0] * a, open + R.hi[2] * a], lowI: [open - R.lo[2] * a, open - R.lo[0] * a],
+    bodyE: [Math.abs(R.body[1]) * a, R.mUpB * a, R.mDnB * a], uwE: [pu * R.uwU + (1 - pu) * R.uwD].map(function (x) { return x * a; })[0], lwE: (pu * R.lwU + (1 - pu) * R.lwD) * a, rangeE: (eHi + eLo) * a, validatedDir: validated };
+  /* কভারেজ-যাচাই: গত ১২০ বারে (প্রতি ৩ বারে) বাস্তব পরের-ক্যান্ডেল ক্লোজ/হাই/লো কি ৮০% ব্যবধানে ছিল? */
+  var cov = { n: 0, c: 0, h: 0, l: 0 }, q; for (q = n - 122; q <= n - 2; q += 3) { var Rq = ultRangeAt(P, g, vbArr, q, 40); if (!Rq) continue; var aq = A[q], o2 = c[q] + Rq.gap * aq; cov.n++; if (c[q + 1] >= o2 + Rq.body[0] * aq && c[q + 1] <= o2 + Rq.body[2] * aq) cov.c++; if (P.h[q + 1] >= o2 + Rq.hi[0] * aq && P.h[q + 1] <= o2 + Rq.hi[2] * aq) cov.h++; if (P.l[q + 1] <= o2 - Rq.lo[0] * aq && P.l[q + 1] >= o2 - Rq.lo[2] * aq) cov.l++; }
+  N.cov = cov;
+  /* রিভার্সাল/কন্টিনিউয়েশন/ব্রেকআউট সম্ভাবনা: শর্তাধীন অভিজ্ঞতালব্ধ গণনা (এক্সপ্যান্ডিং, শুধু আগের ডেটা) */
+  function stk(q) { var d = c[q] > P.o[q] ? 1 : c[q] < P.o[q] ? -1 : 0, r = 0, m; for (m = q; m > q - 6 && m > 0 && (c[m] > P.o[m] ? 1 : c[m] < P.o[m] ? -1 : 0) === d && d !== 0; m--) r++; return d * Math.min(r, 3); }
+  var cs = stk(i), rv = [0, 0]; for (j = 130; j <= i - 1; j++) { if (stk(j) !== cs || cs === 0) continue; var nd = c[j + 1] > P.o[j + 1] ? 1 : c[j + 1] < P.o[j + 1] ? -1 : 0; if (nd === 0) continue; rv[nd === (cs > 0 ? 1 : -1) ? 1 : 0]++; }
+  N.reversal = { n: rv[0] + rv[1], p: (rv[0] + rv[1]) ? rv[0] / (rv[0] + rv[1]) : NaN, ci: uWil(rv[0], rv[0] + rv[1]), streak: cs }; N.continuation = { n: rv[0] + rv[1], p: (rv[0] + rv[1]) ? rv[1] / (rv[0] + rv[1]) : NaN, ci: uWil(rv[1], rv[0] + rv[1]) };
+  function bkb(q) { var hh = -Infinity, ll = Infinity, m; for (m = q - 19; m <= q; m++) { hh = Math.max(hh, P.h[m]); ll = Math.min(ll, P.l[m]); } var d = Math.min(hh - c[q], c[q] - ll) / A[q], rg = g.rs[q]; return (d < 0.5 ? 0 : d < 1.5 ? 1 : 2) * 2 + (uMean(g.R, q - 4, q) / uMean(g.R, q - 19, q) < 0.8 ? 1 : 0); }
+  var bk = bkb(i), bb = [0, 0]; for (j = 130; j <= i - 1; j++) { if (bkb(j) !== bk) continue; var hh2 = -Infinity, ll2 = Infinity, m2; for (m2 = j - 19; m2 <= j; m2++) { hh2 = Math.max(hh2, P.h[m2]); ll2 = Math.min(ll2, P.l[m2]); } bb[(P.h[j + 1] > hh2 || P.l[j + 1] < ll2) ? 1 : 0]++; }
+  N.breakout = { n: bb[0] + bb[1], p: (bb[0] + bb[1]) ? bb[1] / (bb[0] + bb[1]) : NaN, ci: uWil(bb[1], bb[0] + bb[1]), bucket: bk };
+  return N;
+}
+
+/* ================= ULT — সিগন্যাল-গেট, চার্ট, কার্ড ================= */
+var ULT_FOCUS = "", ultCache = {};
+function ultFor(P, IND, M, key, nowMs) {
+  var ck = key + "|" + P.t[P.n - 1] + "|" + P.n + "|" + P.c[P.n - 1];
+  if (ultCache[ck]) return ultCache[ck];
+  if (key !== ULT_FOCUS) return { ok: false, skipped: true, err: "এই টাইমফ্রেমে চালানো হয়নি (শুধু নির্বাচিত টাইমফ্রেমে চলে — গতি ধরে রাখতে)" };
+  var g = cndPrep(P), U = ultAnalyze(P, IND, M, key, "", g); ultCache = {}; ultCache[ck] = U; return U;
+}
+/* চূড়ান্ত সিগন্যালের কঠোর শর্ত: যাচাইকৃত না হলে, UNCERTAIN হলে, বিপরীত হলে, বিরোধ/একচেটিয়া প্রভাব থাকলে → ট্রেড নয় */
+function ultGate(L, side, U) {
+  var UL = L.M && L.M.ult;
+  if (!UL) { U.blockers.push("আল্ট্রা পরবর্তী-ক্যান্ডেল মডিউল পাওয়া যায়নি"); return; }
+  if (UL.skipped) { U.cautions.push("আল্ট্রা ইঞ্জিন এই টাইমফ্রেমে চালানো হয়নি — চূড়ান্ত সিদ্ধান্ত শুধু নির্বাচিত টাইমফ্রেমে"); return; }
+  if (!UL.ok) { U.blockers.push("আল্ট্রা মডিউল ব্যর্থ/ডেটা কম (" + (UL.err || "অজানা") + ") — যাচাই ছাড়া সিগনাল নয়"); return; }
+  U.ult = { dir: UL.dir, rawDir: UL.rawDir, p: UL.p, status: UL.status };
+  if (UL.status !== "validated") U.blockers.push("আল্ট্রা পরবর্তী-ক্যান্ডেল মডেল অযাচাইকৃত: " + (UL.whyNot[0] || "ঐতিহাসিক যাচাই পাস করেনি"));
+  else if (UL.dir === "UNCERTAIN") U.blockers.push("আল্ট্রা: পরের ক্যান্ডেল UNCERTAIN (p=" + (UL.p * 100).toFixed(1) + "%) — আত্মবিশ্বাস কম");
+  else if (UL.dir !== side) { U.blockers.push("আল্ট্রা ইঞ্জিন বিপরীত দিক (" + UL.dir + ", p=" + (UL.p * 100).toFixed(1) + "%)"); U.conflicts.push("আল্ট্রা ↔ " + side); }
+  else U.pros.push("আল্ট্রা ইঞ্জিন একমত (" + UL.dir + ", ক্যালিব্রেটেড p=" + (UL.p * 100).toFixed(1) + "%, OOS precision " + (UL.oos.precision * 100).toFixed(0) + "%)");
+  if (UL.dominated) U.blockers.push("একটা ফ্যামিলি ফিউশনে ৬০%-এর বেশি প্রভাবশালী (" + Math.round(UL.dominance * 100) + "%) — একচেটিয়া প্রমাণে ট্রেড নয়");
+  if (UL.conflicting) U.cautions.push("আল্ট্রা ফ্যামিলিগুলোর মধ্যে বিরোধ (" + UL.nFamBull + " বুলিশ / " + UL.nFamBear + " বেয়ারিশ)");
+}
+/* ---------- চার্ট ---------- */
+function ultDraw(UL, x) {
+  var A = AI.layers, g = x.g, n = x.n, X = x.X, Y = x.Y, P = x.P, s = x.s, e = x.e, XX = UL.X;
+  if (A.vp && XX && XX.vp && isFinite(XX.vp.poc[n - 1])) {
+    var poc = XX.vp.poc[n - 1], vah = XX.vp.vah[n - 1], val = XX.vp.val[n - 1];
+    x.fr(0, Y(vah), x.plotW, Y(val), x.cMut, 0.07); x.hline(poc, 0, x.plotW, x.cHold, [], 1.5); x.hline(vah, 0, x.plotW, x.cMut, [4, 3], 1); x.hline(val, 0, x.plotW, x.cMut, [4, 3], 1);
+    x.pill("POC " + cndFx(poc), 4, Y(poc), x.cHold, "#fff", "l"); x.pill("VAH", 4, Y(vah), x.cMut, "#fff", "l"); x.pill("VAL", 4, Y(val), x.cMut, "#fff", "l");
+  }
+  if (A.pd && XX && isFinite(XX.pdH[n - 1])) { x.hline(XX.pdH[n - 1], 0, x.plotW, x.cSell, [2, 3], 1); x.hline(XX.pdL[n - 1], 0, x.plotW, x.cBuy, [2, 3], 1); x.pill("PDH", x.plotW - 4, Y(XX.pdH[n - 1]), x.cSell, "#fff", "r"); x.pill("PDL", x.plotW - 4, Y(XX.pdL[n - 1]), x.cBuy, "#fff", "r"); }
+  if (A.ng && UL.next && UL.next.ok && e === n) {
+    var N = UL.next, xc = X(n), hw = Math.max(2, x.cw * 0.32), col = UL.dir === "UP" ? x.cBuy : UL.dir === "DOWN" ? x.cSell : x.cMut, gl = g.globalAlpha;
+    g.globalAlpha = 0.18; g.fillStyle = col; g.fillRect(xc - hw * 1.6, Math.min(Y(N.highI[1]), Y(N.lowI[0])), hw * 3.2, Math.abs(Y(N.lowI[0]) - Y(N.highI[1]))); g.globalAlpha = 1;       // ৮০% হাই-লো ব্যবধান
+    g.strokeStyle = col; g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(xc, Y(N.high)); g.lineTo(xc, Y(N.low)); g.stroke();
+    var yo = Y(N.open), yc = Y(N.close); g.strokeRect(xc - hw, Math.min(yo, yc), hw * 2, Math.max(2, Math.abs(yc - yo))); g.setLineDash([]); g.globalAlpha = gl; g.lineWidth = 1;
+    x.pill((UL.dir === "UP" ? "▲ UP " : UL.dir === "DOWN" ? "▼ DOWN " : "◆ UNCERTAIN ") + (UL.p * 100).toFixed(0) + "%" + (UL.status === "validated" ? "" : " (অযাচাইকৃত)"), xc, Y(N.highI[1]) - 14, col, "#fff", "c");
+  }
+}
+/* ---------- কার্ড ---------- */
+function ultPct(x, d) { return isFinite(x) ? (x * 100).toFixed(d == null ? 0 : d) + "%" : "–"; }
+function renderUlt() {
+  var box = $("ultBody"), card = $("ultCard"); if (!box || !card) return; clearEl(box);
+  var L = last; if (!L || !L.M) return; var UL = L.M.ult;
+  if (!UL || UL.skipped) { box.appendChild(el("p", "small", UL && UL.err ? UL.err : "আল্ট্রা ইঞ্জিন এখনো চালু হয়নি")); return; }
+  if (!UL.ok) { box.appendChild(el("p", "warn", "🚫 আল্ট্রা পরবর্তী-ক্যান্ডেল মডিউল চালু হয়নি: " + (UL.err || "অজানা") + " — এই মডিউল থেকে কোনো সিগন্যাল/অনুমান দেওয়া হচ্ছে না (কিছু বানানো হয়নি)।")); return; }
+  var sp = splitSym(L.base), nx = UL.next, hd = el("div", "small", ""); hd.appendChild(cndBadge("live")); hd.appendChild(cndBadge("hist"));
+  hd.appendChild(document.createTextNode(" উৎস: " + L.src + " · " + sp.coin + "/" + sp.quote + " · " + TFS[L.key].label + " · " + UL.nBars + " বন্ধ ক্যান্ডেল (" + cndTs(UL.from) + " – " + cndTs(UL.to) + ") · গণনা " + UL.ms + "ms · সব পূর্বাভাস পরিসংখ্যানগত অনুমান, নিশ্চিত দাম নয়")); box.appendChild(hd);
+  var dl = el("dl", "kv"), dirBn = { UP: "UP (ঊর্ধ্ব)", DOWN: "DOWN (নিম্ন)", UNCERTAIN: "UNCERTAIN (অনিশ্চিত)" };
+  kvRow(dl, "পরের ক্যান্ডেলের দিক (যাচাই-পরবর্তী)", dirBn[UL.dir]);
+  kvRow(dl, "ক্যালিব্রেটেড সম্ভাবনা P(UP)", (UL.p * 100).toFixed(1) + "%" + (UL.pci ? " (এই সম্ভাবনা-বিনে ঐতিহাসিক বাস্তব UP-হার ৯৫% CI: " + ultPct(UL.pci.lo) + "–" + ultPct(UL.pci.hi) + ")" : " (বিনে নমুনা কম, ব্যবধান নেই)"));
+  kvRow(dl, "মডেলের কাঁচা ঝোঁক", UL.rawDir + (UL.status === "validated" ? "" : " — অযাচাইকৃত, ব্যবহার হচ্ছে না"));
+  kvRow(dl, "যাচাই-অবস্থা", UL.status === "validated" ? "✅ যাচাইকৃত (OOS-এ বেসলাইন ছাড়িয়েছে, ক্যালিব্রেশন ঠিক)" : "⚠️ অযাচাইকৃত: " + UL.whyNot.join("; "));
+  kvRow(dl, "ডেটা-লেবেল", "LIVE MARKET DATA (ইনপুট) · HISTORICAL ANALYSIS (যাচাই) · পূর্বাভাস = পরিসংখ্যানগত অনুমান");
+  box.appendChild(dl);
+  if (nx && nx.ok) {
+    box.appendChild(el("h3", "", "পরের ক্যান্ডেলের অনুমান (গ্যারান্টিযুক্ত দাম নয়)"));
+    var d2 = el("dl", "kv"); kvRow(d2, "Open অনুমান", cndFx(nx.open) + " (শেষ ক্লোজ + ঐতিহাসিক মধ্যমা গ্যাপ)"); kvRow(d2, "Close অনুমান (৮০% ব্যবধান)", cndFx(nx.close) + " (" + cndFx(nx.closeI[0]) + " – " + cndFx(nx.closeI[1]) + ")"); kvRow(d2, "High অনুমান (৮০%)", cndFx(nx.high) + " (" + cndFx(nx.highI[0]) + " – " + cndFx(nx.highI[1]) + ")"); kvRow(d2, "Low অনুমান (৮০%)", cndFx(nx.low) + " (" + cndFx(nx.lowI[0]) + " – " + cndFx(nx.lowI[1]) + ")");
+    kvRow(d2, "প্রত্যাশিত রেঞ্জ / বডি (UP-হলে / DOWN-হলে) / উপরের উইক / নিচের উইক", cndFx(nx.rangeE) + " / " + cndFx(nx.bodyE[1]) + " ও " + cndFx(nx.bodyE[2]) + " / " + cndFx(nx.uwE) + " / " + cndFx(nx.lwE));
+    kvRow(d2, "রিভার্সাল সম্ভাবনা (বর্তমান ধারা " + nx.reversal.streak + ")", ultPct(nx.reversal.p) + " (CI " + ultPct(nx.reversal.ci.lo) + "–" + ultPct(nx.reversal.ci.hi) + ", n=" + nx.reversal.n + ")"); kvRow(d2, "কন্টিনিউয়েশন সম্ভাবনা", ultPct(nx.continuation.p) + " (CI " + ultPct(nx.continuation.ci.lo) + "–" + ultPct(nx.continuation.ci.hi) + ")");
+    kvRow(d2, "ব্রেকআউট সম্ভাবনা (২০-হাই/লো ছাড়ানো)", ultPct(nx.breakout.p) + " (CI " + ultPct(nx.breakout.ci.lo) + "–" + ultPct(nx.breakout.ci.hi) + ", n=" + nx.breakout.n + ")");
+    kvRow(d2, "ব্যবধানের কভারেজ-যাচাই (গত ~" + nx.cov.n + " নমুনা, ৮০% নামমাত্র)", "Close " + ultPct(nx.cov.c / nx.cov.n) + " · High " + ultPct(nx.cov.h / nx.cov.n) + " · Low " + ultPct(nx.cov.l / nx.cov.n) + " — অস্থিরতা-বাকেট: " + nx.vol + ", শর্তাধীন নমুনা " + nx.nCond);
+    box.appendChild(d2);
+  } else box.appendChild(el("p", "small", "OHLC অনুমান হয়নি: " + ((nx && nx.why) || "")));
+  // ফিউশন
+  box.appendChild(el("h3", "", "এভিডেন্স ফিউশন (স্বাধীন ফ্যামিলি)"));
+  box.appendChild(el("p", "small", "ধাপ: প্রতিটা ফিচার ট্রেন (৫০%) ও ভ্যালিডেশন (২০%) অংশে আলাদা যাচাই (ট্রেনে ৯৯% CI-নিম্নসীমা > ৫০%, ভ্যালিডেশনেও একই দিক, n≥৮০/৩০) → উচ্চ-সহসম্পর্ক (|ρ|>০.৮) ডুপ্লিকেট বাদ (" + UL.nDup + "টা বাদ) → ফ্যামিলি-স্কোর (ওজন = যাচাইকৃত edge) → ট্রেনে লজিস্টিক ফিউশন → ভ্যালিডেশনে Platt-ক্যালিব্রেশন → আনটাচড ৩০% OOS-এ মূল্যায়ন। ফ্যামিলি ৬০%+ প্রভাবশালী বা ফ্যামিলি-বিরোধ থাকলে ট্রেড নয়/সতর্কতা।"));
+  if (!UL.fam.length) box.appendChild(el("p", "warn", "কোনো ফিচার যাচাই-পরীক্ষা পাস করেনি — ফিউশন শুধু বেস-রেট (" + ultPct(UL.baseRate, 1) + ") দিচ্ছে, তাই দিক UNCERTAIN।"));
+  else { var tb = document.createElement("table"); tb.className = "mtf"; var wr = el("div", ""); wr.style.overflowX = "auto"; var hr = document.createElement("tr"); ["ফ্যামিলি", "যাচাইকৃত ফিচার", "স্কোর", "অবদান (লজিট)", "পক্ষ"].forEach(function (t) { hr.appendChild(el("th", "", t)); }); tb.appendChild(hr);
+    UL.fam.forEach(function (f) { var r = document.createElement("tr"); [f.name, f.nKept + " (" + f.ids.join(",") + ")", (f.s >= 0 ? "+" : "") + f.s.toFixed(2), (f.c >= 0 ? "+" : "") + f.c.toFixed(2), Math.abs(f.c) < 0.05 ? "নিরপেক্ষ" : f.c > 0 ? "UP" : "DOWN"].forEach(function (t) { r.appendChild(el("td", "", String(t))); }); tb.appendChild(r); }); wr.appendChild(tb); box.appendChild(wr);
+    box.appendChild(el("p", "small", "একটা ফ্যামিলির সর্বোচ্চ প্রভাব " + Math.round(UL.dominance * 100) + "% " + (UL.dominated ? "(৬০%-এর বেশি → ট্রেড বন্ধ)" : "(সীমার মধ্যে)") + " · বিরোধ: " + (UL.conflicting ? UL.nFamBull + " ফ্যামিলি UP বনাম " + UL.nFamBear + " DOWN" : "উল্লেখযোগ্য নয়"))); }
+  // যাচাই
+  var O = UL.oos, hv = el("h3", ""); hv.appendChild(cndBadge("bt")); hv.appendChild(document.createTextNode(" যাচাই (ওয়াক-ফরওয়ার্ড, আনটাচড OOS)")); box.appendChild(hv);
+  var d3 = el("dl", "kv"); kvRow(d3, "ভাগ (ক্যান্ডেল সূচক)", "ট্রেন " + UL.split.nTrain + " · ভ্যালিডেশন " + UL.split.nVal + " · OOS " + UL.split.nOos + " (কালানুক্রমিক; ভবিষ্যৎ-ডেটা লিক নেই)");
+  kvRow(d3, "OOS দিক-সঠিকতা (সব বারে, জোর করে)", ultPct(O.forcedAcc, 1) + " (n=" + O.n + ")"); kvRow(d3, "সংকেত-কভারেজ (p≥০.৫৫ বা ≤০.৪৫)", ultPct(O.coverage, 1) + " (" + O.sig + " সংকেত)");
+  kvRow(d3, "সংকেতের precision / ফলস-সিগন্যাল রেট", isFinite(O.precision) ? ultPct(O.precision, 1) + " (৯৫% CI " + ultPct(O.pci.lo) + "–" + ultPct(O.pci.hi) + ") / " + ultPct(O.falseRate, 1) : "সংকেত নেই");
+  kvRow(d3, "UP: precision / recall", ultPct(O.upP, 1) + " / " + ultPct(O.upR, 1)); kvRow(d3, "DOWN: precision / recall", ultPct(O.dnP, 1) + " / " + ultPct(O.dnR, 1));
+  kvRow(d3, "Brier (বেস-রেট বেসলাইন) / ECE / লগ-লস (বেসলাইন)", O.brier.toFixed(4) + " (" + O.brierBase.toFixed(4) + ") / " + ultPct(O.ece, 1) + " / " + O.logloss.toFixed(4) + " (" + O.llBase.toFixed(4) + ")");
+  kvRow(d3, "বেসলাইন সঠিকতা (OOS)", "সংখ্যাগরিষ্ঠ " + ultPct(O.base.majority, 1) + " · শেষ-ক্যান্ডেল-দিক " + ultPct(O.base.last, 1) + " · উল্টো " + ultPct(O.base.rev, 1) + " · ৫-ক্যান্ডেল মোমেন্টাম " + ultPct(O.base.mom5, 1) + " · সবসময় UP " + ultPct(O.base.alwaysUp, 1) + " · কয়েন ৫০%");
+  kvRow(d3, "ভ্যালিডেশনে precision", isFinite(UL.val.precision) ? ultPct(UL.val.precision, 1) + " (" + UL.val.sig + " সংকেত)" : "সংকেত নেই"); kvRow(d3, "ড্রিফট (OOS-এর শেষ ৫০ বারের Brier বনাম পুরো OOS)", UL.drift.brRecent.toFixed(4) + " বনাম " + UL.drift.brAll.toFixed(4) + (UL.drift.flag ? " — ড্রিফট শনাক্ত" : " — স্থিতিশীল"));
+  kvRow(d3, "ক্যালিব্রেশন-সংশোধন (Platt a, b)", UL.platt.a.toFixed(2) + ", " + UL.platt.b.toFixed(2) + " — ভ্যালিডেশন থেকে শেখা"); box.appendChild(d3);
+  var rb = UL.oos.bins.filter(function (b) { return b.n; }); if (rb.length) box.appendChild(el("p", "small", "ক্যালিব্রেশন (OOS): " + rb.map(function (b) { return Math.round(b.lo * 100) + "–" + Math.round(b.hi * 100) + "%: পূর্বাভাস " + ultPct(b.p) + " → বাস্তব " + ultPct(b.obs) + " (n=" + b.n + ")"; }).join(" · ")));
+  var rg = Object.keys(O.regs); if (rg.length) box.appendChild(el("p", "small", "রেজিম-অনুযায়ী OOS: " + rg.map(function (k) { var r = O.regs[k]; return k + " n=" + r.n + " সঠিকতা " + ultPct(r.ok / r.n) + (r.sig ? " (সংকেত " + r.sig + ", precision " + ultPct(r.sh / r.sig) + ")" : ""); }).join(" · ")));
+  if (UL.ablation.length) box.appendChild(el("p", "small", "ফিচার-অ্যাবলেশন (ফ্যামিলি বাদ দিলে OOS লগ-লসের পরিবর্তন; ধনাত্মক = ফ্যামিলিটা কাজে লাগছে): " + UL.ablation.map(function (a) { return a.name + " " + (a.d >= 0 ? "+" : "") + a.d.toFixed(4); }).join(" · ")));
+  // রেজিস্ট্রি
+  var C0 = UL.counts, h4 = el("h3", "", "ফিচার রেজিস্ট্রি: " + C0.total + "টা বাস্তবায়িত/তালিকাভুক্ত"); box.appendChild(h4);
+  box.appendChild(el("p", "small", "নতুন গাণিতিক ফিচার " + (C0.newFeat - C0.unavail) + " (এর মধ্যে ML মডেল ৩) + বিদ্যমান ইন্ডিকেটর " + C0.ind + " + ক্যান্ডেলস্টিক প্যাটার্ন " + C0.patterns + " (v24) = " + (C0.newFeat - C0.unavail + C0.ind + C0.patterns) + " সক্রিয়; ডেটা না থাকায় বন্ধ " + C0.unavail + "। দিক-ফিচার " + C0.dir + ", প্রসঙ্গ-ফিচার " + C0.ctx + "। এই ডেটায় যাচাই-পাস " + C0.validated + " (ডুপ্লিকেট বাদে ব্যবহৃত " + C0.kept + ")। একই হিসাবের একাধিক নাম আলাদা গোনা হয়নি (প্যারামিটার-ভেদ ফিচার নয়)।"));
+  var ct = document.createElement("table"); ct.className = "mtf"; var cw2 = el("div", ""); cw2.style.overflowX = "auto"; var hr2 = document.createElement("tr"); ["#", "ক্যাটাগরি", "সক্রিয়", "যাচাই-পাস", "বন্ধ (ডেটা নেই)"].forEach(function (t) { hr2.appendChild(el("th", "", t)); }); ct.appendChild(hr2);
+  ULT_CATS.forEach(function (cat, ix) { var fs = UL.reg.filter(function (r) { return r.cat === cat.k; }), act = fs.filter(function (r) { return r.avail; }).length, vp = fs.filter(function (r) { return r.st === "validated" || r.st === "duplicate"; }).length, un = fs.filter(function (r) { return !r.avail; }).length; if (cat.k === "CP") { act += C0.patterns; } var r = document.createElement("tr"); [ix + 1, cat.n, cat.k === "CP" ? act + " (লাইব্রেরি)" : act, vp, un || (cat.k === "AD" ? "মেটা-মডিউল" : 0)].forEach(function (t) { r.appendChild(el("td", "", String(t))); }); ct.appendChild(r); });
+  cw2.appendChild(ct); box.appendChild(cw2);
+  box.appendChild(el("p", "small", "২৫ নং ক্যাটাগরি (অ্যাডাপটিভ/ত্রুটি-সংশোধন) আলাদা সিগন্যাল নয়, মেটা-মডিউল: ক্যালিব্রেশন (Platt), ড্রিফট-শনাক্ত, ওয়াক-ফরওয়ার্ড পুনঃযাচাই (প্রতি নতুন ক্যান্ডেলে পুরো মডেল নতুন করে শেখা ও যাচাই), অ্যাবলেশন, বেসলাইন-তুলনা, রেজিম-ভিত্তিক ট্র্যাকিং।"));
+  var dd = document.createElement("details"), ss = document.createElement("summary"); ss.textContent = "সব ফিচারের সংজ্ঞা, ইনপুট ও ঐতিহাসিক নির্ভরযোগ্যতা (খুলুন)"; dd.appendChild(ss); var loaded = false;
+  dd.addEventListener("toggle", function () { if (!dd.open || loaded) return; loaded = true; var ul = document.createElement("ul"); ul.className = "rs"; UL.reg.forEach(function (r) { var rel = r.kind === "dir" && r.avail && r.n ? " | হিট-রেট (দিক-অভিমুখী) ট্রেন " + ultPct(r.hrOri[0]) + "(n=" + r.n[0] + ") ভ্যাল " + ultPct(r.hrOri[1]) + "(n=" + r.n[1] + ") OOS " + ultPct(r.hrOri[2]) + "(n=" + r.n[2] + ")" + (r.ori < 0 ? " [উল্টো-দিক শেখা]" : "") : ""; var stt = { validated: "✅ যাচাই-পাস", duplicate: "♻️ ডুপ্লিকেট (" + r.dupOf + ")", rejected: "❌ যাচাই-ব্যর্থ", unvalidated: "⏳ নমুনা কম", ctx: "ℹ️ প্রসঙ্গ-ফিচার (দিক নেই)", unavailable: "🚫 ডেটা নেই — বন্ধ" }[r.st]; ul.appendChild(el("li", "", r.id + " · " + r.name + " — " + r.def + " | ইনপুট: " + r.inp + " | " + stt + (r.why ? " (" + r.why + ")" : "") + rel)); }); dd.appendChild(ul); });
+  box.appendChild(dd);
+  var un = UL.reg.filter(function (r) { return !r.avail; }); box.appendChild(el("p", "small", "🚫 বন্ধ মডিউল (" + un.length + "): " + un.map(function (r) { return r.id + " " + r.name; }).join("; ") + "। কারণ: অর্ডার-ফ্লো/CVD/বিড-আস্ক-ইমব্যালান্সে আসল ট্রেড/অর্ডার-বুক ডেটা, ইন্টারমার্কেটে সিঙ্ক্রোনাইজড অন্য-সম্পদ ডেটা, ফান্ডিং/OI/লিকুইডেশনে জেনুইন ফিউচারস ডেটা লাগে — এগুলো এখানে নেই, তাই কিছু বানানো হয়নি।"));
+  box.appendChild(el("p", "small", "🔒 সিগন্যাল-অনলি ও পেপার-ট্রেডিং। চূড়ান্ত BUY/SELL-এ এই ইঞ্জিন কঠোর ফিল্টার: যাচাইকৃত না হলে বা UNCERTAIN/বিপরীত হলে NO TRADE। সিগন্যালের সংখ্যা বাড়ানোর জন্য কোনো শর্ত শিথিল করা হয়নি। ৯৯% সঠিকতার কোনো দাবি নেই; বাস্তব বাজারে পরের-ক্যান্ডেল দিক ৫০%-এর খুব কাছাকাছি হওয়াই স্বাভাবিক।"));
+}
+
+
 function zoneSeries(P, M) {
   var n = P.n, Z = new Array(n), i, j;
   for (i = 0; i < n; i++) Z[i] = 0;
@@ -3439,8 +3991,8 @@ function accStats(arr, f) {
 
 
 /* ================= AI ইঞ্জিন ৪: চার্ট ম্যাপ ও কার্ড ================= */
-var AI = { nVis: 80, off: 0, trade: "ai", layers: { sr: 1, sd: 1, ob: 1, fvg: 1, fib: 1, str: 1, pat: 1, sw: 1, tl: 1, lq: 1, bo: 1, pa: 1, cp: 1, sq: 0, vl: 0, cb: 1, rz: 1, hp: 0 }, hover: -1 };
-var AI_LAYERS = [["sr", "S/R"], ["sd", "Supply/Demand"], ["ob", "Order Block"], ["fvg", "FVG"], ["fib", "Fibonacci"], ["str", "HH/HL/BOS/CHOCH"], ["pat", "প্যাটার্ন"], ["sw", "Liquidity Sweep"], ["tl", "ট্রেন্ডলাইন"], ["lq", "লিকুইডিটি জোন"], ["bo", "ব্রেকআউট/রিটেস্ট"], ["pa", "প্রাইস অ্যাকশন"], ["cp", "ক্যান্ডেল প্যাটার্ন"], ["sq", "সিকোয়েন্স"], ["vl", "ভলিউম সিগন্যাল"], ["cb", "ব্রেকআউট/রিটেস্ট (CND)"], ["rz", "রিজেকশন জোন"], ["hp", "ঐতিহাসিক মার্কার"]];
+var AI = { nVis: 80, off: 0, trade: "ai", layers: { sr: 1, sd: 1, ob: 1, fvg: 1, fib: 1, str: 1, pat: 1, sw: 1, tl: 1, lq: 1, bo: 1, pa: 1, cp: 1, sq: 0, vl: 0, cb: 1, rz: 1, hp: 0, ng: 1, vp: 0, pd: 0 }, hover: -1 };
+var AI_LAYERS = [["sr", "S/R"], ["sd", "Supply/Demand"], ["ob", "Order Block"], ["fvg", "FVG"], ["fib", "Fibonacci"], ["str", "HH/HL/BOS/CHOCH"], ["pat", "প্যাটার্ন"], ["sw", "Liquidity Sweep"], ["tl", "ট্রেন্ডলাইন"], ["lq", "লিকুইডিটি জোন"], ["bo", "ব্রেকআউট/রিটেস্ট"], ["pa", "প্রাইস অ্যাকশন"], ["cp", "ক্যান্ডেল প্যাটার্ন"], ["sq", "সিকোয়েন্স"], ["vl", "ভলিউম সিগন্যাল"], ["cb", "ব্রেকআউট/রিটেস্ট (CND)"], ["rz", "রিজেকশন জোন"], ["hp", "ঐতিহাসিক মার্কার"], ["ng", "পরবর্তী ক্যান্ডেল (অনিশ্চয়তা সহ)"], ["vp", "ভলিউম প্রোফাইল POC/VAH/VAL"], ["pd", "আগের দিনের High/Low"]];
 var AI_TRADE = [["ai", "ট্রেড: AI পূর্বাভাস"], ["auto", "ট্রেড: জোন-অটো"], ["buy", "ট্রেড: BUY"], ["sell", "ট্রেড: SELL"], ["off", "ট্রেড: বন্ধ"]];
 (function () {
   try {
@@ -3610,6 +4162,7 @@ function drawMap() {
       g.fillStyle = c2; g.textAlign = "center"; g.fillText((o.dir > 0 ? "▲" : "▼") + short[o.sub], X(o.i0), yy);
     });
   }
+  if (L.M.ult && L.M.ult.ok) { try { ultDraw(L.M.ult, { g: g, s: s, e: e, X: X, Y: Y, n: n, P: P, pill: pill, hline: hline, fr: fr, cBuy: cBuy, cSell: cSell, cMut: cMut, cHold: cHold, plotW: plotW, cw: cw }); } catch (exu) { if (window.console) console.error(exu); } }
   if (L.M.cnd && L.M.cnd.ok) { try { cndDraw(L.M.cnd, { g: g, s: s, e: e, X: X, Y: Y, n: n, P: P, pill: pill, hline: hline, fr: fr, cBuy: cBuy, cSell: cSell, cMut: cMut, cHold: cHold, plotW: plotW }); } catch (exd) { if (window.console) console.error(exd); } }
   botDraw(g, L, s, e, X, Y, cBuy, cSell, cFg);
 
@@ -3989,9 +4542,9 @@ function renderAI() {
   var L = last; if (!L) return;
   var ok = L.M && L.M.ok && !(L.DQ && L.DQ.block);
   var dw = $("dqWarn"); if (dw) { dw.textContent = dqText(L); dw.hidden = !(L.DQ && (L.DQ.block || L.DQ.notes.length)); dw.className = L.DQ && L.DQ.block ? "warn" : "small"; }
-  ["mapCard", "intelCard", "cndCard", "mtfCard", "pdCard", "suCard", "botCard", "hsCard", "inCard"].forEach(function (id) { $(id).hidden = !ok; });
+  ["mapCard", "intelCard", "cndCard", "ultCard", "mtfCard", "pdCard", "suCard", "botCard", "hsCard", "inCard"].forEach(function (id) { $(id).hidden = !ok; });
   if (!ok) return;
-  redrawMap(); renderIntel(); try { renderCnd(); } catch (ex) { if (window.console) console.error(ex); } renderMtf(); renderPred(); renderSetups(); renderBot(); renderHist(); renderInd();
+  redrawMap(); renderIntel(); try { renderCnd(); } catch (ex) { if (window.console) console.error(ex); } try { renderUlt(); } catch (ex) { if (window.console) console.error(ex); } renderMtf(); renderPred(); renderSetups(); renderBot(); renderHist(); renderInd();
   var T = aiTrade(L), tl = $("mapTitle");
   tl.textContent = "AI চার্ট ম্যাপ · " + sp0text(L);
   try { var cc = aiCall(L); document.title = (cc.k === "call" ? "🔔 " + cc.pl.side + " কল · " : "") + sp0text(L); } catch (e) {}
@@ -4002,6 +4555,7 @@ function aiBuildAnalysis(P, key, nowMs, fc, livePx) {
   var IND = buildInd(P), M = buildMap(P), ENG = predictEngine(P, IND, M, key, nowMs, fc);
   try { M.intel = buildIntel(P, M); } catch (ex) { M.intel = null; if (window.console) console.error(ex); }
   try { M.cnd = cndAnalyze(P, M, key, ""); } catch (ex) { M.cnd = { ok: false, err: "ক্যান্ডেল-ইন্টেলিজেন্স মডিউল ব্যর্থ: " + String(ex && ex.message || ex) }; if (window.console) console.error(ex); }
+  try { M.ult = ultFor(P, IND, M, key, nowMs); } catch (ex) { M.ult = { ok: false, err: "আল্ট্রা মডিউল ব্যর্থ: " + String(ex && ex.message || ex) }; if (window.console) console.error(ex); }
   var SU = buildSetups(P, M, ENG, livePx);
   return { IND: IND, M: M, ENG: ENG, SU: SU };
 }
@@ -4449,6 +5003,7 @@ function run(manual) {
     fetchCandles(base, key),
     useH ? fetchHtf(base, tf.htf).catch(function () { return null; }) : Promise.resolve(null)
   ]).then(function (res) {
+    ULT_FOCUS = key;
     var now0 = Date.now(), L0 = analyzeTF(base, key, res[0], now0), cd = L0.cd, P = L0.P, S = L0.S;
     var hraw = res[1]; if (hraw && hraw.src !== res[0].src) hraw = null;      // উৎস আলাদা হলে উচ্চ টাইমফ্রেম মেশানো হয় না
     var H = hraw ? analyzeLatest(compute(validateCandles(hraw, tf.htf, now0).cd)) : null;
