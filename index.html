@@ -233,6 +233,7 @@ ul.plan { list-style: none; padding: 0; margin: 0 0 6px; } ul.plan li { padding:
     <div class="chips" id="mapChips"></div>
     <div class="chips"><button class="chip" id="mapZin" type="button">＋ জুম</button><button class="chip" id="mapZout" type="button">－ জুম</button><button class="chip" id="mapReset" type="button">⟲ রিসেট</button><button class="chip" id="mapFull" type="button">⛶ বড় পর্দা</button></div>
     <div id="mapTimer" style="margin:6px 0 4px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><b id="mtTime" style="font-size:20px;font-variant-numeric:tabular-nums">--:--</b><span id="mtLbl" class="small"></span></div><div style="height:5px;border-radius:3px;background:var(--line);margin-top:4px;overflow:hidden"><div id="mtBar" style="height:100%;width:0;background:var(--accent);transition:width .9s linear"></div></div></div>
+    <div id="mapPreview" class="small" style="margin:2px 0 6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px"></div>
     <canvas id="mapChart"></canvas>
     <div class="readout" id="mapReadout"></div>
     <div id="chartVerdict"></div>
@@ -270,7 +271,7 @@ ul.plan { list-style: none; padding: 0; margin: 0 0 6px; } ul.plan li { padding:
   </section>
 
   <section class="card" id="botCard" hidden>
-    <h2>অটো ডেমো বট (নকল টাকা, আসল দাম) · PAPER TRADING RESULT · সংস্করণ ২৫</h2>
+    <h2>অটো ডেমো বট (নকল টাকা, আসল দাম) · PAPER TRADING RESULT · সংস্করণ ২৬</h2>
     <p class="small">বট নিজে চার্ট ম্যাপ করে, ভালো সেটআপ পেলে Entry/SL/TP সহ ট্রেডে ঢোকে আর নিজেই বের হয়। টাকা নকল, দাম ও ক্যান্ডেল আসল। এখান থেকেই বোঝা যাবে সিগনাল আসলে কতটা কাজের।</p>
     <div class="fields">
       <label><input type="checkbox" id="botOn"> বট চালু</label>
@@ -515,7 +516,7 @@ function dqText(L) {
   return D.block ? "🚫 ডেটা অবিশ্বস্ত: " + D.issues.join("; ") + "। নতুন পূর্বাভাস ও বট-ট্রেড বন্ধ।" : "✅ ক্যান্ডেল যাচাই ঠিক (" + D.n + "টা)" + (D.notes.length ? " · ⚠ " + D.notes.join(", ") : "");
 }
 /* এক টাইমফ্রেমের পুরো বিশ্লেষণ (যাচাই + ইন্ডিকেটর + AI), মূল রান ও বটের স্ক্যান দুটোই এটা ব্যবহার করে */
-function analyzeTF(base, key, raw, now) {
+function analyzeTF(base, key, raw, now, pvMode) {
   var DQ = validateCandles(raw, key, now), cd = DQ.cd;
   var L = { base: base, key: key, DQ: DQ, src: raw.src || "KuCoin", fetchedAt: raw.fetchedAt || now, cd: cd, A: null };
   L.P = compute(cd); L.S = analyzeLatest(L.P);
@@ -530,8 +531,8 @@ function analyzeTF(base, key, raw, now) {
     } catch (ex) { L.A = null; if (window.console) console.error(ex); }
   }
   if (L.A) { L.IND = L.A.IND; L.M = L.A.M; L.ENG = L.A.ENG; L.SU = L.A.SU; }
-  try { cndTfStore(L); } catch (ex) {}
-  try { mtfStore(L); L.U = unifiedSignal(L); } catch (ex) { if (window.console) console.error(ex); }
+  if (!pvMode) { try { cndTfStore(L); } catch (ex) {} }
+  try { if (!pvMode) mtfStore(L); L.U = unifiedSignal(L); } catch (ex) { if (window.console) console.error(ex); }
   return L;
 }
 
@@ -1054,7 +1055,94 @@ function niceTicks(lo, hi, cnt) {
   for (var v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(v);
   return out;
 }
-var preAt = 0, postAt = 0;
+var preAt = 0, postAt = 0, pvBusy = false, PV = null, PVK = "pvlog1";
+/* প্রি-ক্লোজ পূর্বাভাস: ক্যান্ডেল বন্ধের ~১০ সেকেন্ড আগে চলমান ক্যান্ডেলকে (লাইভ দামকে প্রাথমিক ক্লোজ ধরে) বন্ধ ধরে পরের ক্যান্ডেলের দিক হিসাব করে।
+   প্রতিটা পূর্বাভাস পরে আসল ক্যান্ডেলের সাথে মিলিয়ে এই ডিভাইসে জমা হয় — এটাই আসল ট্র্যাক-রেকর্ড (শুধু পূর্বাভাস, ট্রেড নয়)। */
+function pvRead() { try { return JSON.parse(localStorage.getItem(PVK) || "[]"); } catch (e) { return []; } }
+function pvWrite(a) { try { localStorage.setItem(PVK, JSON.stringify(a.slice(-400))); } catch (e) {} }
+function pvShape(N) {
+  var b = Math.abs(N.close - N.open), r = Math.max(N.high - N.low, 1e-12), uw = N.high - Math.max(N.open, N.close), lw = Math.min(N.open, N.close) - N.low, bt = N.close >= N.open ? "বুলিশ" : "বেয়ারিশ";
+  if (b / r < 0.15) return "ডোজি-ধাঁচ (ছোট বডি, দ্বিধা)";
+  if (lw > 2 * b && uw < b) return bt + " হ্যামার-ধাঁচ (নিচে লম্বা উইক)";
+  if (uw > 2 * b && lw < b) return bt + " শুটিং-স্টার-ধাঁচ (উপরে লম্বা উইক)";
+  if (b / r > 0.7) return "শক্তিশালী " + bt + " বডি (ছোট উইক)";
+  return "মাঝারি " + bt + " বডি";
+}
+function pvRun(endW) {
+  if (pvBusy || !last) return; pvBusy = true; var base = last.base, key = last.key, tm = TFMS[key];
+  fetchCandles(base, key).then(function (raw) {
+    ULT_FOCUS = key;
+    var L2 = analyzeTF(base, key, raw, endW, true);
+    if (L2.DQ.block) throw new Error("ডেটা অবিশ্বস্ত");
+    var P = L2.P;
+    if (P.t[P.n - 1] !== endW - tm) throw new Error("চলমান ক্যান্ডেল পাওয়া যায়নি");
+    var UL = L2.M && L2.M.ult; if (!UL || !UL.ok) throw new Error(UL && UL.err || "ইঞ্জিন ব্যর্থ");
+    var N = UL.next && UL.next.ok ? UL.next : null, dec = L2.U ? L2.U.decision : "NO TRADE", val = UL.status === "validated" && UL.dir !== "UNCERTAIN";
+    PV = { base: base, key: key, endW: endW, dir: UL.dir, lean: UL.p >= 0.5 ? "UP" : "DOWN", p: UL.p, val: val, status: UL.status, dec: dec, why: L2.U ? (L2.U.blockers[0] || "") : "", px: P.c[P.n - 1], nx: N, shape: N ? pvShape(N) : "", err: null };
+    var a = pvRead(); a.push({ b: base, k: key, e: endW, d: UL.dir, l: PV.lean, p: Math.round(UL.p * 1000) / 1000, v: val ? 1 : 0, dc: dec, pc: N ? Math.round(N.close * 100) / 100 : null, r: null, ac: null }); pvWrite(a);
+  }).catch(function (ex) { PV = { base: base, key: key, endW: endW, err: String(ex && ex.message || ex) }; }).then(function () { pvBusy = false; try { redrawMap(); } catch (e) {} });
+}
+function pvResolve(nw) {
+  if (!last) return; var a = pvRead(), ch = false;
+  a.forEach(function (r) {
+    if (r.r) return; var t = TFMS[r.k]; if (nw < r.e + t + 3000) return;
+    if (nw > r.e + t * 4 + 120000) { r.r = "?"; ch = true; return; }
+    if (r.b !== last.base || r.k !== last.key) return;
+    for (var i = last.cd.length - 1; i >= 0 && i > last.cd.length - 8; i--) { var c = last.cd[i]; if (c.t === r.e && c.t + t <= nw) { r.r = c.c > c.o ? "UP" : c.c < c.o ? "DOWN" : "FLAT"; r.ac = c.c; ch = true; break; } }
+  });
+  if (ch) { pvWrite(a); try { redrawMap(); } catch (e) {} }
+}
+function pvConf(p, dir) { return dir === "UNCERTAIN" ? "P(UP) " + (p * 100).toFixed(0) + "%" : (Math.max(p, 1 - p) * 100).toFixed(0) + "%"; }
+function pvDraw(x) {
+  var A = AI.layers; if (!A.ng || !PV || PV.err || !PV.nx || !last || PV.base !== last.base || PV.key !== last.key || x.e !== x.n) return;
+  var P = x.P, n = x.n, tm = TFMS[PV.key], sl = Math.round(n - 1 + (PV.endW - P.t[n - 1]) / tm); if (sl < n || sl > n + 10) return;
+  var N = PV.nx, g = x.g, X = x.X, Y = x.Y, xc = X(sl), hw = Math.max(6, x.cw * 0.34), gl = g.globalAlpha, cc = PV.dir === "UP" ? x.cBuy : PV.dir === "DOWN" ? x.cSell : x.cMut;
+  g.globalAlpha = 0.2; g.fillStyle = cc; g.fillRect(xc - hw * 1.7, Math.min(Y(N.highI[1]), Y(N.lowI[0])), hw * 3.4, Math.abs(Y(N.lowI[0]) - Y(N.highI[1]))); g.globalAlpha = 1;
+  g.strokeStyle = cc; g.lineWidth = 1.8; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(xc, Y(N.high)); g.lineTo(xc, Y(N.low)); g.stroke();
+  var yo = Y(N.open), yc = Y(N.close); g.strokeRect(xc - hw, Math.min(yo, yc), hw * 2, Math.max(3, Math.abs(yc - yo))); g.setLineDash([]);
+  g.globalAlpha = 0.35; g.fillStyle = cc; g.fillRect(xc - hw, Math.min(yo, yc), hw * 2, Math.max(3, Math.abs(yc - yo))); g.globalAlpha = gl; g.lineWidth = 1;
+  x.pill((PV.dir === "UP" ? "▲ " : PV.dir === "DOWN" ? "▼ " : "◆ ") + PV.dec, xc, Y(N.highI[1]) - 10, PV.dec === "BUY" ? x.cBuy : PV.dec === "SELL" ? x.cSell : x.cMut, "#fff", "c");
+  var yb = x.padT + 34 + 45;
+  x.pill("পরের ক্যান্ডেল (প্রি-ক্লোজ): " + PV.dir + " " + pvConf(PV.p, PV.dir) + " · " + PV.dec, 4, yb, cc, "#fff", "l");
+  x.pill("O " + cndFx(N.open) + " H " + cndFx(N.high) + " L " + cndFx(N.low) + " C " + cndFx(N.close), 4, yb + 15, x.cMut, "#fff", "l");
+}
+function pvRender(nw, endW, tm) {
+  var box = $("mapPreview"); if (!box || !last) return;
+  var all = pvRead().filter(function (r) { return r.b === last.base && r.k === last.key; }), a = all.filter(function (r) { return r.r === "UP" || r.r === "DOWN"; });
+  var hit = function (arr, f) { var k = 0; arr.forEach(function (r) { if ((f ? r[f] : r.l) === r.r) k++; }); return k; };
+  var dirA = a.filter(function (r) { return r.d === "UP" || r.d === "DOWN"; }), trA = a.filter(function (r) { return r.dc === "BUY" || r.dc === "SELL"; });
+  var lines = [], remW = Math.ceil((endW - nw) / 1000), cur = PV && PV.base === last.base && PV.key === last.key ? PV : null;
+  if (cur && cur.err && cur.endW === endW) lines.push("⚠️ প্রি-ক্লোজ পূর্বাভাস হয়নি: " + cur.err);
+  else if (cur && !cur.err && (cur.endW === endW || cur.endW === endW - tm)) {
+    var closed = cur.endW === endW - tm, N = cur.nx;
+    lines.push((closed ? "চলমান ক্যান্ডেল — ক্লোজের ১০ সে. আগের পূর্বাভাস: " : "পরের ক্যান্ডেল — প্রি-ক্লোজ পূর্বাভাস: ") + (cur.dir === "UP" ? "▲ UP" : cur.dir === "DOWN" ? "▼ DOWN" : "◆ UNCERTAIN") + " · " + (cur.val ? "ক্যালিব্রেটেড" : "অযাচাইকৃত") + " " + pvConf(cur.p, cur.dir) + " · সিদ্ধান্ত: " + cur.dec);
+    lines.push(cur.val ? "✅ মডেল ঐতিহাসিক যাচাই পাস করেছে" : "⚠️ মডেল যাচাই পাস করেনি — দিক UNCERTAIN, ঝোঁক শুধু দেখার জন্য: " + (cur.lean === "UP" ? "▲ UP" : "▼ DOWN") + " " + (Math.max(cur.p, 1 - cur.p) * 100).toFixed(0) + "%");
+    if (cur.dec === "NO TRADE" && cur.why) lines.push("NO TRADE কারণ: " + cur.why);
+    if (N) { lines.push("অনুমান: Open " + cndFx(N.open) + " · High " + cndFx(N.high) + " · Low " + cndFx(N.low) + " · Close " + cndFx(N.close) + " (Close ৮০%: " + cndFx(N.closeI[0]) + "–" + cndFx(N.closeI[1]) + ")"); lines.push("ক্যান্ডেলের আকৃতি: " + cur.shape + " · প্রত্যাশিত রেঞ্জ " + cndFx(N.high - N.low) + " — গ্যারান্টিযুক্ত দাম নয়"); }
+  } else if (pvBusy) lines.push("⏳ প্রি-ক্লোজ পূর্বাভাস হিসাব হচ্ছে…");
+  else lines.push("⏱ ক্যান্ডেল বন্ধের ১০ সেকেন্ড আগে (" + Math.max(0, remW - 10) + " সে. পরে) পরের ক্যান্ডেলের পূর্বাভাস আসবে।");
+  if (a.length) {
+    var s = "লাইভ ট্র্যাক-রেকর্ড (আসল ক্যান্ডেলে মেলানো, শুধু পূর্বাভাস): ";
+    if (dirA.length) { var w = uWil(hit(dirA, "d"), dirA.length); s += "UP/DOWN কল " + hit(dirA, "d") + "/" + dirA.length + " = " + (hit(dirA, "d") / dirA.length * 100).toFixed(0) + "% (৯৫% CI " + (w.lo * 100).toFixed(0) + "–" + (w.hi * 100).toFixed(0) + "%)"; } else s += "UP/DOWN কল এখনো নেই (সব UNCERTAIN)";
+    s += " · ঝোঁক-সহ সব " + hit(a) + "/" + a.length + (trA.length ? " · BUY/SELL সিদ্ধান্ত " + trA.filter(function (r) { return (r.dc === "BUY") === (r.r === "UP"); }).length + "/" + trA.length + " সঠিক" : ""); lines.push(s);
+    var ce = [], ex = 0; a.forEach(function (r) { if (r.pc && r.ac) { ce.push(Math.abs(r.pc - r.ac) / r.ac); } }); if (ce.length) { ex = ce.reduce(function (p, q) { return p + q; }, 0) / ce.length; lines.push("Close অনুমানের গড় ভুল: " + (ex * 100).toFixed(3) + "% (n=" + ce.length + ")"); }
+    if (a.length < 30) lines.push("নমুনা " + a.length + " — কম, নির্ভরযোগ্য নয়");
+  } else lines.push("লাইভ ট্র্যাক-রেকর্ড: এখনো কোনো মেলানো ফল নেই।");
+  var hist = all.slice(-8).reverse();
+  var key = lines.join("\n") + "|" + hist.map(function (r) { return r.e + r.r + r.d; }).join(",");
+  if (box._k === key) return; box._k = key; clearEl(box);
+  lines.forEach(function (t, i) { var d = el("div", i === 0 ? "" : "small", t); if (i === 0) d.style.fontWeight = "600"; box.appendChild(d); });
+  if (hist.length) {
+    var dt = document.createElement("details"), sm = document.createElement("summary"); sm.textContent = "প্রেডিকশন হিস্ট্রি (শেষ " + hist.length + "টা)"; dt.appendChild(sm);
+    var tb = document.createElement("table"); tb.className = "tbl"; var hr = document.createElement("tr");
+    ["ক্যান্ডেল", "দিক", "P(UP)", "সিদ্ধান্ত", "অনুমান Close", "আসল Close", "ফল"].forEach(function (t) { hr.appendChild(el("th", "", t)); }); tb.appendChild(hr);
+    hist.forEach(function (r) {
+      var d = new Date(r.e), tr = document.createElement("tr"), res = r.r === "UP" || r.r === "DOWN" ? (r.d === "UNCERTAIN" ? "– (UNCERTAIN, আসল " + r.r + ")" : (r.d === r.r ? "✅" : "❌") + " " + r.r) : r.r === "FLAT" ? "সমান" : r.r === "?" ? "মেলেনি" : "অপেক্ষা";
+      [two(d.getHours()) + ":" + two(d.getMinutes()), r.d, (r.p * 100).toFixed(0) + "%", r.dc || "–", r.pc ? cndFx(r.pc) : "–", r.ac ? cndFx(r.ac) : "–", res].forEach(function (t) { tr.appendChild(el("td", "", t)); }); tb.appendChild(tr);
+    });
+    var wr = el("div", ""); wr.style.overflowX = "auto"; wr.appendChild(tb); dt.appendChild(wr); box.appendChild(dt);
+  }
+}
 function tickClock() {
   var d = new Date();
   $("clock").textContent = "এখন: " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
@@ -1069,7 +1157,8 @@ function tickClock() {
         var stale = last.P.t[last.P.n - 1] + tm < endW - tm - 1000, ph = remW <= 6 ? "⏱ ক্লোজের আগে চূড়ান্ত ডেটা নেওয়া হচ্ছে" : (nw - (endW - tm) < 8000 ? "🔄 নতুন ক্যান্ডেল শুরু — আগের বন্ধ ক্যান্ডেল সহ বিশ্লেষণ হালনাগাদ হচ্ছে" : "বর্তমান " + (TFS[last.key] ? TFS[last.key].label : last.key) + " ক্যান্ডেল বন্ধ হতে বাকি");
         $("mtLbl").textContent = ph;
       }
-      if (!busy && remW <= 6 && preAt !== endW && nw - aiAutoAt > 3000) { preAt = endW; aiAutoAt = nw; run(false); }                 // ক্লোজের ~৬ সেকেন্ড আগে একবার লাইভ রিফ্রেশ
+      if (!busy && !pvBusy && remW <= 10 && remW >= 2 && preAt !== endW) { preAt = endW; pvRun(endW); }                 // ক্লোজের ~১০ সেকেন্ড আগে প্রি-ক্লোজ পূর্বাভাস
+      pvResolve(nw); pvRender(nw, endW, tm);
       if (!busy && nw - (endW - tm) >= 1500 && nw - (endW - tm) < 20000 && postAt !== endW && nw - aiAutoAt > 2500) { postAt = endW; aiAutoAt = nw; run(false); }   // ক্যান্ডেল বন্ধের পরপরই বন্ধ ক্যান্ডেল সহ নতুন বিশ্লেষণ
     } catch (ext) {}
     if (last && !busy && nw - aiAutoAt > 12000 && botDue(last, nw)) { aiAutoAt = nw; run(false); }
@@ -3617,6 +3706,7 @@ function ultDraw(UL, x) {
     x.pill("অনুমান Close ~" + cndFx(N.close), 4, yb + 15, x.cMut, "#fff", "l");
     if (lv) x.pill("লাইভ " + cndFx(lv.px), 4, yb + 30, x.cFg || "#000", "#fff", "l");
   }
+  try { pvDraw(x); } catch (exq) { if (window.console) console.error(exq); }
 }
 /* ---------- কার্ড ---------- */
 function ultPct(x, d) { return isFinite(x) ? (x * 100).toFixed(d == null ? 0 : d) + "%" : "–"; }
@@ -4070,6 +4160,7 @@ function drawMap() {
   var X = function (i) { return (i - s + 0.5) * cw; };
   var i, lo = Infinity, hi = -Infinity;
   for (i = s; i < e; i++) { if (P.l[i] < lo) lo = P.l[i]; if (P.h[i] > hi) hi = P.h[i]; }
+  if (off === 0 && AI.layers.ng && PV && !PV.err && PV.nx && PV.base === L.base && PV.key === L.key) { lo = Math.min(lo, PV.nx.lowI[0]); hi = Math.max(hi, PV.nx.highI[1]); }
   if (off === 0 && AI.layers.ng && L.M.ultLive) { lo = Math.min(lo, L.M.ultLive.lowI[0]); hi = Math.max(hi, L.M.ultLive.highI[1]); }
   if (T && off === 0) { [T.sl, T.entry, T.tp[1]].forEach(function (v) { if (v < lo) lo = v; if (v > hi) hi = v; }); }
   var pad = (hi - lo) * 0.06 || hi * 0.001; lo -= pad; hi += pad;
