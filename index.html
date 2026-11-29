@@ -232,6 +232,7 @@ ul.plan { list-style: none; padding: 0; margin: 0 0 6px; } ul.plan li { padding:
     <h2 id="mapTitle">AI চার্ট ম্যাপ</h2>
     <div class="chips" id="mapChips"></div>
     <div class="chips"><button class="chip" id="mapZin" type="button">＋ জুম</button><button class="chip" id="mapZout" type="button">－ জুম</button><button class="chip" id="mapReset" type="button">⟲ রিসেট</button><button class="chip" id="mapFull" type="button">⛶ বড় পর্দা</button></div>
+    <div id="mapTimer" style="margin:6px 0 4px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><b id="mtTime" style="font-size:20px;font-variant-numeric:tabular-nums">--:--</b><span id="mtLbl" class="small"></span></div><div style="height:5px;border-radius:3px;background:var(--line);margin-top:4px;overflow:hidden"><div id="mtBar" style="height:100%;width:0;background:var(--accent);transition:width .9s linear"></div></div></div>
     <canvas id="mapChart"></canvas>
     <div class="readout" id="mapReadout"></div>
     <div id="chartVerdict"></div>
@@ -1053,6 +1054,7 @@ function niceTicks(lo, hi, cnt) {
   for (var v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(v);
   return out;
 }
+var preAt = 0, postAt = 0;
 function tickClock() {
   var d = new Date();
   $("clock").textContent = "এখন: " + two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
@@ -1060,6 +1062,16 @@ function tickClock() {
     var end = last.P.t[last.P.n - 1] + TFMS[last.key], rem = Math.round((end - Date.now()) / 1000);
     $("cdown").textContent = rem > 0 ? "ক্যান্ডেল বন্ধ হতে: " + fmtDur(rem) : "নতুন ক্যান্ডেল আসছে...";
     var nw = Date.now();
+    try {
+      var tm = TFMS[last.key], endW = (Math.floor(nw / tm) + 1) * tm, remW = Math.max(0, Math.ceil((endW - nw) / 1000)), mt = $("mtTime");
+      if (mt) {
+        mt.textContent = fmtDur(remW); $("mtBar").style.width = Math.max(0, Math.min(100, (1 - (endW - nw) / tm) * 100)).toFixed(1) + "%";
+        var stale = last.P.t[last.P.n - 1] + tm < endW - tm - 1000, ph = remW <= 6 ? "⏱ ক্লোজের আগে চূড়ান্ত ডেটা নেওয়া হচ্ছে" : (nw - (endW - tm) < 8000 ? "🔄 নতুন ক্যান্ডেল শুরু — আগের বন্ধ ক্যান্ডেল সহ বিশ্লেষণ হালনাগাদ হচ্ছে" : "বর্তমান " + (TFS[last.key] ? TFS[last.key].label : last.key) + " ক্যান্ডেল বন্ধ হতে বাকি");
+        $("mtLbl").textContent = ph;
+      }
+      if (!busy && remW <= 6 && preAt !== endW && nw - aiAutoAt > 3000) { preAt = endW; aiAutoAt = nw; run(false); }                 // ক্লোজের ~৬ সেকেন্ড আগে একবার লাইভ রিফ্রেশ
+      if (!busy && nw - (endW - tm) >= 1500 && nw - (endW - tm) < 20000 && postAt !== endW && nw - aiAutoAt > 2500) { postAt = endW; aiAutoAt = nw; run(false); }   // ক্যান্ডেল বন্ধের পরপরই বন্ধ ক্যান্ডেল সহ নতুন বিশ্লেষণ
+    } catch (ext) {}
     if (last && !busy && nw - aiAutoAt > 12000 && botDue(last, nw)) { aiAutoAt = nw; run(false); }
     if (nw % 10 === 0 || !window.botTickAt || nw - window.botTickAt > 10000) { window.botTickAt = nw; try { botScan(); } catch (e) {} }
     if (last.ENG && last.ENG.ok && !busy && nw > last.ENG.close + 3000 && nw - aiAutoAt > 20000) { aiAutoAt = nw; run(false); }
